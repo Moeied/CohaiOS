@@ -1,0 +1,7 @@
+rm -f disk.vdi
+VBoxManage convertfromraw disk.img disk.vdi --format VDI
+VBoxManage convertfromraw disk.img disk.vdi --format VDI --uuid ab330a1f-4f08-431b-a378-2f34fca540af
+
+
+rm -f disk.vmdk
+qemu-img convert -f raw -O vmdk -o compat6 disk.img disk.vmdk

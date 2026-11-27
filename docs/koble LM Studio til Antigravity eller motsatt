@@ -1,0 +1,43 @@
+Installer Continue-utvidelsen i Antigravity IDE, start den lokale serveren i LM Studio på port 1234, og koble dem sammen med et par klikk – da kjører AI-en 100 % lokalt på RTX 2060-skjermkortet ditt.
+Siden Antigravity IDE bygger på samme plattform som VS Code, støtter den alle VS Code-utvidelser direkte.
+
+Steg 1: Gjør klar LM Studio
+
+1. Åpne LM Studio og gå til Developer-fanen (ikonet </> på venstre side).
+2. Øverst velger du modellen du lastet ned (f.eks. qwen2.5-coder-7b-instruct) og sørger for at GPU Offload er satt til maks og Context Length til 4096 eller 8192.
+3. Trykk på bryteren Status: Stopped slik at den endres til Running (serveren kjører nå på http://localhost:1234).
+4. (Valgfritt men smart) Slå på Auto-serve on model load i innstillingene, så slipper du å trykke på start-knappen manuelt senere.
+
+Steg 2: Installer Continue i Antigravity IDE
+
+1. Åpne Antigravity IDE.
+2. Trykk Ctrl + Shift + X for å åpne utvidelser (Extensions).
+3. Søk etter Continue (utgitt av Continue.dev) og trykk Install.
+4. Når den er installert, dukker det opp et nytt Continue-ikon i menyen helt til venstre. Klikk på det.
+
+Steg 3: Koble Continue til LM Studio
+
+1. Klikk på tannhjulet (Settings) eller modellvelgeren nederst i Continue-panelet -> velg Add Chat Model (eller Open Config File).
+2. Velg LM Studio som Provider (leverandør).
+3. Velg Autodetect (eller skriv inn qwen2.5-coder-7b-instruct), så henter den automatisk modellen som kjører i LM Studio på http://localhost:1234/v1.
+(Hvis du heller vil lime det direkte inn i konfigurasjonsfilen config.yaml som Continue åpner, skal den se slik ut:)
+yaml
+name: Local Config
+version: 1.0.0
+schema: v1
+models:
+  - name: Qwen 2.5 Coder 7B (Lokal)
+    provider: lmstudio
+    model: qwen2.5-coder-7b-instruct
+    roles:
+      - chat
+      - edit
+      - apply
+Vær forsiktig når du bruker koden
+
+Steg 4: Slik bruker du det i koden din
+
+• Spør om kode (Ctrl + L): Marker en kodesnutt i filen din og trykk Ctrl + L for å sende den til Continue-chatten og spørre hva den gjør eller be om feilretting.
+• Rediger kode direkte (Ctrl + I): Marker kode og trykk Ctrl + I, skriv f.eks. "Legg til feilhåndtering her", og se endringene rett i filen før du godtar dem.
+• Bytt mellom Sky og Lokal: Nå har du det beste fra to verdener – bruk Antigravity-agenten til store, tunge oppgaver over flere filer, og Continue + LM Studio til raske spørsmål og småendringer uten å bruke opp sky-kvoten din.
+Fikk du startet den lokale serveren i LM Studio og koblet til Continue, eller vil du også legge inn en egen lynrask autofullføringsmodell (Qwen2.5-Coder-1.5B) som foreslår kode mens du skriver?

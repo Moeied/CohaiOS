@@ -1,0 +1,26 @@
+# Minne og CPU
+megs: 512
+cpu: count=1, ips=50000000
+
+# BIOS og VGA BIOS
+romimage: file=$BXSHARE/BIOS-bochs-latest
+vgaromimage: file=$BXSHARE/VGABIOS-lgpl-latest.bin
+
+# Skjermkort (BGA / VBE for 32-bit LFB framebuffer som i QEMU)
+vga: extension=vbe, update_freq=60
+
+# Lagring (FAT32 systemdisk)
+ata0: enabled=1, ioaddr1=0x1f0, ioaddr2=0x3f0, irq=14
+ata0-master: type=disk, path="disk.img", mode=flat
+boot: disk
+
+# Lydkort (Sound Blaster 16 på standard base 0x220, IRQ 5, 16-bit DMA 5)
+sound: driver=default
+sb16: enabled=1, midimode=0, wavemode=1, dmatimer=600000
+
+# Logging og mus/tastatur
+mouse: enabled=0
+log: build/bochs.log
+error: action=report
+info: action=report
+debug: action=ignore

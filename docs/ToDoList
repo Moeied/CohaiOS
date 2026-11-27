@@ -1,0 +1,9 @@
+
+Hvor vil du ta CohaiOS videre nå?
+
+Nå som grunnmuren for både grafikk, lyd, nettverk og brukerland er oppe og kjører, kan du velge neste fokusområde:
+• Standardisere og dokumentere alle kjerne- og bibliotek-ABI-er: Rydde og låse grensesnittene (Include/) for disk_manager, window_manager, audio_manager, image_manager og network_manager slik at du har en komplett utviklerkontrakt for fremtidige applikasjoner.
+• Utvide SHELL.ELF og brukerland med filsystem- og medietjenester: Legge inn brukerlandsbibliotek for filsystem (libfs.a) og lyd (libaudio_user.a), slik at kommandoer som ls, cat, play /Sounds/START.WAV og codecs fungerer direkte i terminalen.
+• Ekte Ring 3-isolasjon (DPL 3) og sudo-rettigheter: Oppgradere scheduler.c til å starte brukerprosesser med CS = 0x1B og DS = 0x23 og koble process_is_privileged(pid) til en ekte sudo-kommando.
+• Test og finpuss i VMware Workstation Pro og Bochs: Verifisere at hele systemet med grafikk, AC'97-lyd, RTL8139-nettverk og SHELL.ELF også kjører sømløst utenfor QEMU.
+

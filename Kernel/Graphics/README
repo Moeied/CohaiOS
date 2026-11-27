@@ -1,0 +1,13 @@
+# 🎨 Kernel/Graphics/ - Det Visuelle Grafikksystemet
+
+Dette subsystemet er operativsystemets grafiske motor og GUI-server. Det tar i mot abstrakte koordinater og input-hendelser, og tegner det visuelle skrivebordsmiljøet.
+
+## 🏛️ Lagdelt Arkitektur
+* **Lag 1: Display Manager (`display_manager.c`)** - Administrerer det dynamiske kjerne-bakbufferet og formidler piksler via den aktive maskinvaredriveren (`video_driver.c`).
+* **Lag 2: Primitive Tegninger (`draw.c` / `text.c`)** - Geometriske algoritmer (linjer, sirkler, rektangler) og IBM VGA font-rendering som utelukkende bygger på `sys_draw_pixel`.
+* **Lag 3: Komponenter (`window.c` / `widget.c` / `StatusPanel.c`)** - Objektorientert GUI-logikk med vinduer, knapper og tekstbokser (vår To-Sone terminal).
+* **Lag 4: Toppnivå Server (`window_manager.c`)** - Håndterer Z-order (vindusstabling), vindusbevegelse, fokus og ruting.
+
+## 🤝 Input-Broen (`input_manager.c`)
+Fungerer som den agnostiske broen over til `Kernel/IO/`. Den poller mus- og tastaturdata fra I/O-laget, slik at grafikksystemet holdes 100% uavhengig av om maskinvaren er PS/2, USB eller seriell.
+

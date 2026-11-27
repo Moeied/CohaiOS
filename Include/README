@@ -1,0 +1,15 @@
+# 📂 Include/ - Sentralisert Grensesnitt-lag
+
+Dette er den globale header-mappen for CohaiOS-kjernen. Den fungerer som det felles kontrakts- og grensesnitt-laget mellom alle kjerne-moduler og drivere.
+
+## 🏛️ Arkitektoniske Prinsipper
+* **Ingen Relative Stier:** Ved å inkludere denne mappen i kompilatorens søkesti (`-I./Include`), unngår vi skjøre relative stier som `#include "../../../widget.h"`.
+* **Rene Kontrakter:** Headerfilene her definerer utelukkende datastrukturer, funksjonspekere (metoder) og API-grensesnitt.
+* **Polymorfisme:** Filer som `video_driver.h` definerer maskinvare-agnostiske kontrakter som gjør at underliggende drivere kan byttes ut uten at resten av systemet må rekompileres.
+
+## 🗺️ Sentrale Komponenter
+* `video_driver.h` - Det abstrakte grensesnittet for skjermdrivere.
+* `input_manager.h` - Det agnostiske grensesnittet for tastatur- og mushendelser.
+* `display_manager.h` - Grensesnittet for kjerne-bakbuffer og pikselbehandling.
+* `widget.h` / `window.h` - Komponentkontraktene for GUI-en (inkludert To-Sone terminal-designet).
+

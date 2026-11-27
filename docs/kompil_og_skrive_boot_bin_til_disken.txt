@@ -1,0 +1,8 @@
+nasm -f bin Kernel/boot.asm -o Kernel/boot.bin
+dd if=Kernel/boot.bin of=disk.img bs=512 count=1 conv=notrunc status=none
+
+
+
+• bs=512 count=1: Skriver nøyaktig de første 512 bytene (sektor 0, selve MBR-en).
+• conv=notrunc: Hindrer at dd kutter bort resten av disk.img (slik at kjernepartisjonen fra sektor 1 og FAT32-partisjonen fra sektor 10241 forblir helt urørt).
+• Sammenlign med kjernen i Makefilen din: Kjernen din skrives med seek=1 (sektor 1), mens bootloaderen skrives uten seek (sektor 0).

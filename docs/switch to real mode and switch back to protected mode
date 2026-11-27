@@ -1,0 +1,337 @@
+Å skrive en funksjon som dropper fra Protected Mode ned til Real Mode, gjør et BIOS-avbrudd, og hopper tilbake igjen, er en fantastisk lærepenge i OS-utvikling. Det gir en dyp forståelse av hvordan x86-prosessorens arkitektur fungerer.
+For å få til dette må du gjøre nøyaktig det motsatte av det du gjorde da du startet prosessoren.
+
+Den konseptuelle sjekklisten
+
+Når du er i 32-bit Protected Mode, er segmentregistrene (CS, DS, SS, osv.) indekser inn i GDT (Global Descriptor Table). I Real Mode er de bare 16-biters adresser ganget med 16. For å bytte trygt må vi:
+1. Deaktivere avbrudd (cli): Protected Mode-avbrudd (IDT) vil krasje prosessoren i Real Mode.
+2. Hoppe til et 16-bit Protected Mode-segment: Vi trenger et eget segment i GDT-en vår som er konfigurert for 16-bit kode. Dette kalles et Protected Mode-to-Real Mode-overgangssegment.
+3. Slå av Protected Mode: Nullstille PE-biten (Bit 0) i kontrollregister cr0.
+4. Gjøre et langt hopp (Far Jump): Dette tømmer prosessorens pipeline og laster inn ekte 16-bit Real Mode-adresser.
+5. Laste inn Real Mode-segmenter og IDT: Sette opp ss, ds, es og laste inn BIOS sin originale avbruddstabell (IVT).
+6. Kjøre BIOS-kallet (int 10h).
+7. Gjøre alt i revers for å komme tilbake til 32-bit Protected Mode.
+
+Koden (Assembly - NASM-syntaks)
+
+Her er et komplett, kommentert eksempel på en slik veksler. Vi antar at du har en GDT der Selector 0x18 er et 16-bit kodegsegment, og Selector 0x20 er et 16-bit datasegment.
+nasm
+[bits 32]
+global switch_to_real_and_set_mode
+
+; GDT-selectors (bytt ut med dine egne hvis de er annerledes)
+LINEAR_CODE_SEL equ 0x08    ; Ditt vanlige 32-bit kodesegment
+LINEAR_DATA_SEL equ 0x10    ; Ditt vanlige 32-bit datasegment
+REAL_CODE_SEL   equ 0x18    ; MÅ VÆRE: 16-bit protected mode kodesegment (Limit 0xFFFF)
+REAL_DATA_SEL   equ 0x20    ; MÅ VÆRE: 16-bit protected mode datasegment (Limit 0xFFFF)
+
+switch_to_real_and_set_mode:
+    cli                         ; 1. Slå av avbrudd helt!
+
+    ; 2. Hopp til et 16-bit Protected Mode-segment
+    jmp REAL_CODE_SEL:.pm_16
+
+[bits 16]
+.pm_16:
+    ; Last inn 16-bit datasegmenter i protected mode
+    mov ax, REAL_DATA_SEL
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+
+    ; 3. Slå av Protected Mode (Nullstill PE-biten i CR0)
+    mov eax, cr0
+    and eax, ~1                 ; Bit 0 = 0
+    mov cr0, eax
+
+    ; 4. Far jump for å tømme pipeline og gå inn i EKTE Real Mode
+    ; Vi hopper til samme segment som koden vår ligger i (f.eks. 0x0000)
+    jmp 0x0000:.real_mode
+
+.real_mode:
+    ; 5. Nullstill alle segmentregistre til Real Mode-standard (0x0000)
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+
+    ; Last inn BIOS sin originale avbruddstabell (IVT ligger alltid på 0x0000)
+    ; Vi lager en midlertidig struktur på stacken for "lidt" (Limit: 0x3FF, Base: 0)
+    push dword 0
+    push word 0x3FF
+    lidt [esp]
+    add esp, 6
+
+    ; 6. KJØR BIOS AVBRUDD! 
+    ; Eksempel: Sett VESA-modus eller standard VGA Mode 13h (320x200, 256 farger)
+    mov ax, 0x0013              ; ah = 0x00 (sett modus), al = 0x13 (modus 13h)
+    int 0x10h
+
+    ; --- NÅ SKAL VI TILBAKE TIL 32-BIT PROTECTED MODE ---
+
+    ; Slå på Protected Mode igjen (Sett PE-bit i CR0)
+    mov eax, cr0
+    or eax, 1
+    mov cr0, eax
+
+    ; Far jump for å gå inn i 32-bit Protected Mode igjen
+    jmp LINEAR_CODE_SEL:.pm_32
+
+[bits 32]
+.pm_32:
+    ; Gjenopprett dine opprinnelige 32-bit datasegmenter
+    mov ax, LINEAR_DATA_SEL
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+
+    ; Gjenopprett din egen IDT (Interrupt Descriptor Table) her hvis du har en!
+    ; lidt [din_idt_pointer]
+
+    sti                         ; Slå på avbrudd igjen (hvis IDT er klar)
+    ret                         ; Gå tilbake til C-kode / resten av kernelen
+Vær forsiktig når du bruker koden
+
+Det kritiske punktet: GDT-oppsettet ditt
+
+For at koden over skal fungere, må GDT-en din inneholde to spesifikke segmenter i tillegg til de vanlige 32-bit segmentene. De må være konfigurert slik:
+1. 16-bit Code Descriptor: Base=0, Limit=0xFFFF, Granularity=0, Size=0 (dette betyr 16-bit), Readable=1, Type=Code.
+2. 16-bit Data Descriptor: Base=0, Limit=0xFFFF, Granularity=0, Size=0 (16-bit), Writable=1, Type=Data.
+Hvis du prøver å hoppe direkte fra 32-bit Protected Mode og rett inn i Real Mode uten å gå veien om disse 16-biters "mellomlandings-segmentene", vil CPU-en kaste en General Protection Fault (Triple Fault) og maskinen restarter umiddelbart. Prosessoren må nemlig skjønne at den skal tolke instruksjonene som 16-bit før du slår av beskyttelsen.
+Er du usikker på hvordan GDT-en (Global Descriptor Table) din ser ut nå, eller vil du at vi skal se på hvordan du legger til de to nødvendige 16-bit segmentene i den eksisterende GDT-strukturen din?
+
+***************************************************************************************************************************************************************************
+
+Slik fungerer flyten i koden:
+
+1. Boot: Starter i 16-bit Real Mode.
+2. Hopp til PM: Setter opp en GDT og hopper til 32-bit Protected Mode.
+3. Kernel-tekst: Skriver "PM" direkte til VGA-tekstminnet (0xB8000) for å vise at vi var der.
+4. Hopp til Real: Dropper trygt ned til Real Mode igjen via et 16-bit PM-segment.
+5. VBE-sjekk: Henter VBE-informasjon og søker etter en 800x600, 32-bit modus.
+6. Aktiver VBE: Slår på denne videomodusen og henter minneadressen (Linear Framebuffer).
+7. Tilbake til PM: Går inn i 32-bit Protected Mode for godt.
+8. Grønn firkant: Tegner en grønn boks på skjermen ved å skrive direkte til den nye grafikk-minneadressen.
+
+boot.asm (NASM-syntaks)
+
+nasm
+[org 0x7c00]
+[bits 16]
+
+start:
+    ; Setter opp segmentregistre for Real Mode
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+    mov sp, 0x7c00
+
+    ; =========================================================================
+    ; STEG 1: BYTT TIL PROTECTED MODE FOR FØRSTE GANG
+    ; =========================================================================
+    cli
+    lgdt [gdt_descriptor]
+    mov eax, cr0
+    or eax, 1
+    mov cr0, eax
+    jmp CODE_SEG:protected_mode_1
+
+[bits 32]
+protected_mode_1:
+    mov ax, DATA_SEG
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+
+    ; =========================================================================
+    ; STEG 2: SKRIV DIREKTE TIL VGA TEKSTMINNE (0xB8000)
+    ; =========================================================================
+    ; Vi skriver "P" og "M" øverst til venstre med hvit tekst på blå bakgrunn
+    mov word [0xb8000], 0x1f50  ; 'P'
+    mov word [0xb8002], 0x1f4d  ; 'M'
+
+    ; En liten forsinkelse så du rekker å se teksten på en rask emulator
+    mov ecx, 0x0FFFFFFF
+.loop_delay:
+    dec ecx
+    jnz .loop_delay
+
+    ; =========================================================================
+    ; STEG 3: BYTT TILBAKE TIL REAL MODE VIA 16-BIT PM SEGMENT
+    ; =========================================================================
+    jmp RECODE_SEG:.pm_16
+
+[bits 16]
+.pm_16:
+    ; Last inn 16-bit PM datasegment
+    mov ax, REDATA_SEG
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+
+    ; Slå av Protected Mode
+    mov eax, cr0
+    and eax, ~1
+    mov cr0, eax
+
+    ; Far jump for å tømme pipeline og gå inn i ekte Real Mode
+    jmp 0x0000:.back_in_real
+
+.back_in_real:
+    ; Gjenopprett Real Mode segmenter
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+
+    ; Gjenopprett BIOS sin avbruddstabell (IVT)
+    push dword 0
+    push word 0x3FF
+    lidt [esp]
+    add esp, 6
+    sti                         ; Slå på avbrudd igjen for BIOS-kall
+
+    ; =========================================================================
+    ; STEG 4: SPØR OM VBE INFO OG FINN 800x600 32-BIT MODUS
+    ; =========================================================================
+    ; Sjekk spesifikt etter modus 0x4115 (VBE standard for 800x600x32 med LFB)
+    ; I et ekte OS bør du loope gjennom moduslisten, men her hardkoder vi 
+    ; for enkelhets skyld den vanligste VESA-modusen for dette.
+    mov ax, 0x4F01              ; VBE funksjon: Hent modus-info
+    mov cx, 0x4115              ; Modus: 800x600 32-bit med Linear Framebuffer (bit 14 satt)
+    mov di, vbe_mode_info       ; Bufferadresse (ES:DI -> 0x0000:vbe_mode_info)
+    int 0x10
+    cmp ax, 0x004F              ; Sjekk om BIOS støtter kallet
+    jne error
+
+    ; Lagre den lineære minneadressen (PhysBasePtr) fra VBE-strukturen
+    mov eax, [vbe_mode_info + 40] ; PhysBasePtr ligger på offset 40
+    mov [pointer_to_lfb], eax
+
+    ; =========================================================================
+    ; STEG 5: BYTT TIL DENNE MODUSEN
+    ; =========================================================================
+    mov ax, 0x4F02              ; VBE funksjon: Sett modus
+    mov bx, 0x4115              ; 0x4115 = 800x600x32 + LFB enabled
+    int 0x10
+    cmp ax, 0x004F
+    jne error
+
+    ; =========================================================================
+    ; STEG 6: BYTT TILBAKE TIL PROTECTED MODE FOR GODT
+    ; =========================================================================
+    cli
+    mov eax, cr0
+    or eax, 1
+    mov cr0, eax
+    jmp CODE_SEG:protected_mode_final
+
+error:
+    ; Hvis noe feilet, gjør skjermen rød (hvis i tekstmodus) eller heng maskinen
+    mov word [0xb8000], 0x4f45  ; 'E'
+    cli
+    hlt
+
+[bits 32]
+protected_mode_final:
+    mov ax, DATA_SEG
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+
+    ; Hent adressen til skjermminnet (LFB) som vi lagret i Real Mode
+    mov edi, [pointer_to_lfb]
+
+    ; =========================================================================
+    ; STEG 7: TEGN EN LITEN GRØNN FIRKANT (Vellykket!)
+    ; =========================================================================
+    ; Vi tegner en 100x100 piksler stor firkant med startposisjon (X=200, Y=200)
+    ; Formel for minneadresse: (Y * Skjermbredde + X) * 4 bytes per piksel
+    
+    mov ecx, 100                ; Høyde (100 linjer)
+    mov ebx, 200                ; Start Y = 200
+
+.draw_row:
+    push ecx
+    mov edx, ebx
+    imul edx, 800               ; Y * 800 (skjermbredde)
+    add edx, 200                ; + X (200)
+    shl edx, 2                  ; * 4 (siden 32-bit farger er 4 bytes per piksel)
+    
+    lea esi, [edi + edx]        ; ESI = Minneadresse til starten av denne linjen
+    
+    mov ecx, 100                ; Bredde (100 piksler per linje)
+.draw_pixel:
+    mov dword [esi], 0x0000FF00 ; Skriv fargen GRØNN (Format: 0x00RRGGBB)
+    add esi, 4                  ; Gå til neste piksel (4 bytes frem)
+    loop .draw_pixel
+
+    inc ebx                     ; Neste Y-linje
+    pop ecx
+    loop .draw_row
+
+    ; Ferdig! Heng prosessoren i en uendelig løkke
+    cli
+.hang:
+    hlt
+    jmp .hang
+
+; =========================================================================
+; DATA STRUKTURER & GDT
+; =========================================================================
+
+pointer_to_lfb: dd 0            ; Her lagres minneadressen til skjermen
+
+; Global Descriptor Table (GDT)
+gdt_start:
+    dd 0, 0                     ; Null descriptor
+
+; 0x08: 32-bit Code Segment
+    dw 0xFFFF, 0x0000
+    db 0x00, 10011010b, 11001111b, 0x00
+
+; 0x10: 32-bit Data Segment
+    dw 0xFFFF, 0x0000
+    db 0x00, 10010010b, 11001111b, 0x00
+
+; 0x18: 16-bit Code Segment (Nødvendig for overgang til Real Mode)
+    dw 0xFFFF, 0x0000
+    db 0x00, 10011010b, 00001111b, 0x00
+
+; 0x20: 16-bit Data Segment (Nødvendig for overgang til Real Mode)
+    dw 0xFFFF, 0x0000
+    db 0x00, 10010010b, 00001111b, 0x00
+gdt_end:
+
+gdt_descriptor:
+    dw gdt_end - gdt_start - 1
+    dd gdt_start
+
+; Konstanter for GDT-offsets
+CODE_SEG   equ 0x08
+DATA_SEG   equ 0x10
+RECODE_SEG equ 0x18
+REDATA_SEG equ 0x20
+
+; Buffer for å ta imot 256 bytes med VBE Mode Information fra BIOS
+align 4
+vbe_mode_info:
+    times 256 db 0
+
+; Boot-sektor signatur
+times 510-($-$$) db 0
+dw 0xaa55
+Vær forsiktig når du bruker koden
+
+Slik tester du koden med QEMU:
+
+For å kompilere denne koden og kjøre den i en emulator, kan du bruke følgende kommandoer i terminalen din (f.eks. i Linux eller via WSL):
+1. Kompiler filen til en rå binærfil:bash
+nasm -f bin boot.asm -o boot.bin
+Vær forsiktig når du bruker koden
+2. Kjør den med QEMU:bash
+qemu-system-x86_64 -drive format=raw,file=boot.bin
+Vær forsiktig når du bruker koden
+Når du kjører dette, vil du se teksten "PM" blinke lynraskt i øverste venstre hjørne i blått/hvitt, før skjermen umiddelbart skifter til en sort høyoppløselig skjerm (800x600) med en fin, grønn firkant midt på.
+Fungerte kompileringen, eller ønsker du at vi skal gå dypere inn på hvordan fargeformatet (0x00RRGGBB) fungerer når du skal tegne mer avanserte ting i 32-bit modus?

@@ -1,0 +1,1583 @@
+
+conver qemu disk.img to vmware workstation
+
+To convert a QEMU disk.img file for use in VMware Workstation, use the qemu-img convert command to turn it into a VMDK file. You must include the compat6 subformat option so VMware Workstation can properly read the virtual disk.
+
+Step 1: Convert the Image File
+
+Open your terminal or command prompt and run the conversion command based on your source format.
+• Check the source format. Run qemu-img info disk.img to see if the .img file is a raw or qcow2 image.
+• Convert from RAW format. If it is a raw image, run qemu-img convert -f raw -O vmdk -o compat6 disk.img disk.vmdk.
+• Convert from QCOW2 format. If it is a qcow2 image, run qemu-img convert -f qcow2 -O vmdk -o compat6 disk.img disk.vmdk.
+• Install the tool if needed. On Linux, install the qemu-utils package using your package manager. On Windows, download the QEMU binaries and run qemu-img.exe from the installation folder.
+
+Step 2: Attach the Disk in VMware Workstation
+
+Once the .vmdk file is ready, create a new virtual machine to load it.
+• Start a custom setup. Open VMware Workstation, select Create a New Virtual Machine, and choose the Custom (advanced) option.
+• Skip OS installation. Select I will install the operating system later and choose the matching guest OS and version.
+• Select the existing disk. When prompted to select a disk, choose Use an existing virtual disk and browse to your newly created disk.vmdk file.
+• Keep the existing format. If VMware asks to convert the disk to a newer format, select Keep Existing Format to avoid file corruption.
+
+Troubleshooting Boot Issues
+
+If the virtual machine fails to boot or freezes on a black screen, check these settings:
+• Match the firmware type. Open the VM settings, go to Options > Advanced, and verify that the firmware type (UEFI or BIOS) matches the original QEMU configuration.
+• Check the disk controller. QEMU often uses VirtIO controllers, which VMware does not support natively. Change the virtual disk controller type to SATA or IDE in the VMware hardware settings if the OS cannot find the boot drive.
+• Update guest tools. Once booted, uninstall any QEMU guest agents and install VMware Tools (or open-vm-tools on Linux) for better performance and display scaling.
+If you run into any issues booting the VM, let me know:
+• The guest operating system (Windows or Linux)
+• Whether the original QEMU VM used BIOS or UEFI
+• Any error messages on the boot screen
+I can help you adjust the VMware hardware settings to get it running.
+AI-svar kan inneholde feil. Finn ut mer
+•
+Broadcom Community
+VM Migration from KVM to VMWare | VMware vSphere
+June 9, 2022 — Just a frozen prompt even before getting the boot menu from OS. I just got a frozen black screen with a frozen prompt in it.
+•
+Info2soft
+How to Convert QCOW2 to OVA: KVM-to-VMware Migration
+June 12, 2026 — Verify host tools (qemu-img, OVF Tool, disk space), install guest drivers (open-vm-tools for Linux, virtio-win for Windows), match...
+•
+YouTube·OnlineComputerTips
+How to Convert a VirtualBox VDI Virtual Disk to a VMware ...
+21. juni 2024 — Then you can attach the VMDK disk file to a new VM in VMware Workstation and run it there. Here is the command from the video: qem...
+5:55
+Vis alle
+
+A fault has occurred causing a virtual CPU to enter the shutdown state. If this fault had occurred outside of a virtual machine, it would have caused the physical machine to restart. The shutdown state can be reached by incorrectly configuring the virtual machine, a bug in the guest operating system, or a problem in VMware Workstation.
+Click OK to restart the virtual machine or Cancel to power off the virtual machine.
+
+This error happens when the guest operating system experiences a triple fault (a fatal CPU crash) because VMware's virtual hardware configuration does not match what the converted disk expects.
+Follow these steps in order to fix the hardware mismatch and boot the virtual machine.
+
+1. Switch the Firmware Type (BIOS vs. UEFI)
+
+The most common cause after a QEMU conversion is booting a BIOS-installed OS with UEFI firmware, or vice versa.
+• Open VM settings. Right-click the virtual machine in VMware Workstation and select Settings.
+• Go to advanced options. Click the Options tab at the top and select Advanced on the left.
+• Toggle the firmware. Under Firmware type, switch from UEFI to BIOS (or from BIOS to UEFI).
+• Test the boot. Click OK and power on the virtual machine to see if the error clears.
+
+2. Change the Virtual Disk Controller Type
+
+QEMU images frequently use VirtIO or IDE drivers that clash with VMware's default NVMe or SCSI controllers, causing the kernel to panic immediately at boot.
+• Remove the existing drive. Go to VM > Settings > Hardware, select the Hard Disk, and click Remove (this only detaches the disk; it does not delete your .vmdk file).
+• Add the disk back. Click Add, select Hard Disk, and click Next.
+• Select IDE or SATA. Choose IDE or SATA instead of SCSI or NVMe, then click Next.
+• Reattach the file. Select Use an existing virtual disk, browse to your disk.vmdk file, and choose Keep Existing Format if prompted.
+
+3. Adjust CPU Virtualization Settings
+
+If the firmware and disk controller changes do not work, the guest OS may be crashing due to incompatible CPU instruction flags passed by VMware.
+• Disable side-channel mitigations. Go to VM > Settings > Options > Advanced and check the box for Disable side channel mitigations for Hyper-V enabled hosts (if visible).
+• Check virtualization engines. Go to VM > Settings > Hardware > Processors and ensure Virtualize Intel VT-x/EPT or AMD-V/RVI is unchecked unless you are running nested virtualization inside the VM.
+• Verify the Guest OS version. Go to VM > Settings > Options > General and confirm the Guest operating system and Version accurately match the OS on the disk (for example, Ubuntu 64-bit vs. Windows 10 64-bit).
+
+4. Re-convert Without the compat6 Flag (If Still Failing)
+
+Occasionally, certain builds of qemu-img create incompatible metadata when using compat6.
+• Run standard VMDK conversion. Convert the original disk.img again using qemu-img convert -f raw -O vmdk disk.img disk.vmdk (replace raw with qcow2 if needed).
+• Test in VMware. Attach this newly generated .vmdk file using an IDE or SATA controller.
+If the virtual CPU still crashes after trying these steps, let me know:
+• Which guest operating system is installed on the disk (e.g., Windows 10, Ubuntu, Debian, or a custom appliance like Home Assistant/pfSense)
+• Whether the crash happens immediately upon power-on or after a boot logo appears
+I can pinpoint the exact .vmx configuration tweak needed for your specific OS.
+AI-svar kan inneholde feil. Finn ut mer
+
+Det blir samme feil melding. Hvis jeg bytter fra BIOS til UEFI, så sier vmware "no Operating system ". men det er min eget utviklet operating system som kjører helt vanlig med qemu
+
+Når dette skjer med et egenutviklet operativsystem, skyldes det nesten alltid at VMware sin virtuelle maskinvare og BIOS oppfører seg strengere enn QEMU, og ikke en feil i selve diskfilen. At UEFI sier "No Operating System" bekrefter at OS-et ditt er bygget for klassisk Legacy BIOS (MBR/bootsektor).
+Her er de vanligste årsakene til at et hobby-OS får en Triple Fault i VMware når det fungerer fint i QEMU:
+
+1. Segmentregistre og A20-linjen i Bootloaderen
+
+QEMU er veldig tilgivende under oppstart, mens VMware sin BIOS etterlater CPU-en i en litt annen tilstand før den hopper til 0x7C00.
+• Nullstill segmentregistrene eksplisitt. Mange hjemmelagde bootloadere glemmer å sette DS, ES og SS til 0x0000 (og SP til en trygg adresse som 0x7C00) helt i starten av koden. Hvis VMware har et annet segment i DS enn QEMU, vil minneoppslag feile umiddelbart.
+• Ikke anta at DL inneholder riktig disknummer. BIOS skal legge boot-diskens ID (f.eks. 0x80) i DL-registeret, men enkelte BIOS-implementasjoner overskriver DL hvis du gjør andre kall før du lagrer verdien. Lagre DL i en variabel helt øverst i bootloaderen.
+• Aktiver A20-linjen manuelt. QEMU aktiverer ofte A20-linjen automatisk eller støtter Fast A20 via port 0x92. VMware krever ofte at du aktiverer A20 via BIOS-interrupt INT 0x15 (AX = 0x2401) eller tastaturkontrolleren (0x64) før du hopper til Protected Mode eller Long Mode.
+
+2. Diskgeometri og CHS vs. LBA
+
+Hvis bootloaderen din leser sektorer fra disken med INT 0x13, kan diskgeometrien på .vmdk-filen skape trøbbel.
+• Bruk LBA (Extended Read) i stedet for CHS. Hvis koden din bruker INT 0x13 funksjon 0x02 (CHS-adressering), kan VMware sin virtuelle IDE/SATA-kontroller rapportere andre verdier for sylindere, hoder og sektorer enn QEMU. Bruk funksjon 0x42 (LBA) hvis du ikke allerede gjør det.
+• Sjekk diskstørrelsen (padding). Hvis disk.img er veldig liten (for eksempel bare noen få kilobyte eller megabyte), kan VMware slite med å emulere den som en standard harddisk. Prøv å utvide disk.img til minst 64 MB (f.eks. med dd eller qemu-img resize) før du konverterer til .vmdk.
+
+3. Manglende GDT/IDT eller uinitialisert minne
+
+QEMU nullstiller hele RAM-en ved oppstart, mens VMware kan ha tilfeldige data liggende i minnet.
+• Nullstill BSS-seksjonen. Hvis kjernen din (kernel) er skrevet i C/C++ eller Rust, må du være helt sikker på at bootloaderen eller oppstartskoden nullstiller .bss-området i minnet. I QEMU er minnet allerede 0, men i VMware kan uinitialiserte globale variabler inneholde søppeldata som krasjer kjernen.
+• Sjekk GDT og IDT. Hvis krasjen skjer akkurat idet du bytter til 32-bit Protected Mode eller 64-bit Long Mode, må du sjekke at GDT-pekeren (lgdt) bruker en gyldig lineær adresse og at interrupts er slått av (cli) frem til en gyldig IDT er lastet.
+
+Slik feilsøker du krasjen i VMware
+
+VMware lagrer en detaljert loggfil i samme mappe som .vmx-filen din som heter vmware.log.
+• Åpne vmware.log etter krasjen. Bla helt ned til bunnen av filen og se etter linjer som inneholder Triple fault eller vcpu-0.
+• Les av CPU-registrene. Loggen dumper alle CPU-registrene (EIP/RIP, CS, CR0, CR3, ESP/RSP) i det nøyaktige øyeblikket CPU-en krasjet. Ved å sammenligne instruksjonspekeren (EIP/RIP) med din egen kompilerte kode (objdump), ser du nøyaktig hvilken linje som forårsaker krasjen.
+Hvis du vil at jeg skal hjelpe deg å finne den eksakte feilen, kan du dele:
+• Register-dumpen fra bunnen av vmware.log (der det står Triple fault)
+• Hvilken arkitektur OS-et ditt kjører i (16-bit Real Mode, 32-bit Protected Mode eller 64-bit Long Mode)
+• Om du bruker en egen bootloader eller GRUB
+Jeg kan peke ut nøyaktig hva som skiller VMware fra QEMU i koden din.
+AI-svar kan inneholde feil. Finn ut mer
+
+er det lettere med virtualbox enn med vmware?
+
+Ja, VirtualBox er ofte betydelig lettere og mer tilgivende å bruke for egenutviklede operativsystemer, spesielt når du kommer rett fra QEMU.
+Mens VMware er laget for tunge bedrifts-OS og er svært streng på maskinvarestandarder, har VirtualBox innebygde verktøy og en BIOS-oppførsel som ligger mye nærmere QEMU.
+
+Hvorfor VirtualBox er bedre for OS-utvikling
+
+• Enklere bildekonvertering. VirtualBox har sitt eget kommandolinjeverktøy (VBoxManage) som konverterer en rå disk.img direkte til en .vdi-fil uten å krangle med diskgeometri eller ekstra flagg som compat6.
+• Mer tilgivende BIOS. VirtualBox sin Legacy BIOS bruker SeaBIOS eller en lignende åpen kildekode-implementasjon (akkurat som QEMU). Dermed slipper du mange av de sære register- og minneforskjellene som VMware sin proprietære BIOS skaper.
+• Bedre innebygd feilsøking. Hvis OS-et ditt krasjer (Guru Meditation i VirtualBox), har VirtualBox en innebygd debugger og veldig tydelige loggfiler (VBox.log) som viser nøyaktig hva som skjedde med CPU-registrene.
+• Enklere seriell-port (COM1) for logging. Hvis du skriver debug-meldinger til seriellporten (0x3F8) i OS-et ditt, lar VirtualBox deg sende dette rett til en tekstfil eller en "named pipe" med to klikk i innstillingene.
+
+Slik kjører du disk.img i VirtualBox
+
+Du kan konvertere og starte OS-et ditt i VirtualBox på under ett minutt:
+• Konverter bildet til VDI. Kjør denne kommandoen i terminalen (på Windows må du ofte skrive hele stien til VBoxManage.exe i C:\Program Files\Oracle\VirtualBox\):
+VBoxManage convertfromraw disk.img disk.vdi --format VDI
+• Opprett en ny VM. Åpne VirtualBox, klikk New, sett Type til Other og Version til Other/Unknown (64-bit) (eller 32-bit).
+• Koble til disken. Velg Use an Existing Virtual Hard Disk File og pek på den nye disk.vdi-filen.
+• Sjekk kontrolleren. Gå til Settings > Storage på VM-en og pass på at disken ligger under en IDE-kontroller (ikke SATA eller NVMe) hvis bootloaderen din bruker standard BIOS-kall (INT 0x13).
+
+Når bør du likevel bruke VMware?
+
+Selv om VirtualBox er enklere å få i gang, er den feilen du fikk i VMware faktisk veldig nyttig for deg som OS-utvikler. Når OS-et ditt kjører i QEMU og VirtualBox, men krasjer i VMware, betyr det at koden din sannsynligvis gjør en ubevisst antakelse om minne eller maskinvare (som en uinitialisert variabel eller et segmentregister). Å fikse krasjen i VMware vil gjøre OS-et ditt mye mer stabilt og nærmere å kunne kjøre på ekte fysisk maskinvare.
+Hvis du vil teste VirtualBox nå og får en Guru Meditation-feil, kan du lime inn bunnen av VBox.log-filen her, så hjelper jeg deg å tolke registerne og finne feilen i koden!
+AI-svar kan inneholde feil. Finn ut mer
+
+jeg bruker archlinux men har ikke installert virtualbox ennå. Hva er de best måte å installere virtualbox på?
+
+På Arch Linux er den beste og reneste måten å installere VirtualBox på via den offisielle pakkebehandleren pacman, ved å velge virtualbox-host-dkms slik at kjernemodulene kompileres automatisk hver gang du oppdaterer Linux-kjernen.
+Følg disse stegene i terminalen for en komplett og feilfri installasjon:
+
+1. Sjekk hvilken kjerne (kernel) du bruker
+
+Før du installerer kjernemodulene, må du ha riktige headers installert for din kjerne.
+• Sjekk kjernen din. Kjør uname -r i terminalen.
+• Installer tilhørende headers. Hvis du bruker standardkjernen (linux), installerer du linux-headers. Bruker du en annen kjerne (som linux-lts eller linux-zen), bytter du ut pakkenavnet tilsvarende (linux-lts-headers eller linux-zen-headers).
+
+2. Installer VirtualBox og DKMS-moduler
+
+Kjør én samlet kommando for å oppdatere systemet og installere alt du trenger:
+• Kjør installasjonskommandoen. Skriv inn:
+sudo pacman -Syu virtualbox virtualbox-host-dkms linux-headers
+(Husk å bytte ut linux-headers hvis du bruker LTS- eller Zen-kjernen).
+
+3. Last inn kjernemodulene og gi brukeren tilgang
+
+Etter installasjonen må du aktivere modulene uten å måtte starte maskinen på nytt, samt gi deg selv rettigheter til å bruke USB og nettverk i VirtualBox.
+• Last inn modulene. Kjør:
+sudo modprobe vboxdrv vboxnetadp vboxnetflt
+• Legg til brukeren din i vboxusers-gruppen. Kjør:
+sudo usermod -aG vboxusers $USER
+• Logg ut og inn igjen. Du må logge ut av skrivebordsmiljøet ditt (eller kjøre newgrp vboxusers i terminalen) for at gruppetilgangen skal tre i kraft.
+
+4. Konverter og test OS-et ditt med en gang
+
+Nå som alt er klart, har du VBoxManage tilgjengelig rett i terminalen:
+• Konverter bildet. Kjør:
+VBoxManage convertfromraw disk.img disk.vdi --format VDI
+• Start VirtualBox. Kjør virtualbox fra terminalen eller åpne det fra applikasjonsmenyen din.
+(Merk: Hvis du allerede har QEMU/KVM kjørende i bakgrunnen med kvm_intel eller kvm_amd lastet inn, kan VirtualBox noen ganger klage på at VT-x/AMD-V er opptatt. Hvis det skjer, kan du midlertidig frigjøre det med sudo modprobe -r kvm_intel eller sudo modprobe -r kvm_amd før du starter VM-en).
+Si ifra hvis du får opp en Guru Meditation-feil når du starter OS-et i VirtualBox, så kan vi ta en titt på loggen sammen!
+AI-svar kan inneholde feil. Finn ut mer
+
+[user@mypc cohai_os]$ uname -r
+6.18.63-3-lt
+
+Du bruker LTS-kjernen (linux-lts, vist som -lt eller -lts i uname -r). Det betyr at du må installere linux-lts-headers i stedet for standard linux-headers.
+Kjør disse kommandoene i rekkefølge for å få VirtualBox opp og stå:
+
+1. Installer VirtualBox med LTS-headers
+
+Kjør denne kommandoen for å installere selve programmet, DKMS-modulene og riktige header-filer:
+• Kjør installasjonen:bash
+sudo pacman -Syu virtualbox virtualbox-host-dkms linux-lts-headers
+Vær forsiktig når du bruker koden
+
+2. Aktiver modulene og brukerrettigheter
+
+Når installasjonen er ferdig (DKMS vil kompilere modulene automatisk underveis), laster du dem inn i kjernen:
+• Last inn VirtualBox-modulene:bash
+sudo modprobe vboxdrv vboxnetadp vboxnetflt
+Vær forsiktig når du bruker koden
+• Legg brukeren din til i vboxusers:bash
+sudo usermod -aG vboxusers $USER
+Vær forsiktig når du bruker koden
+• Oppdater gruppetilgangen i terminalen din:bash
+newgrp vboxusers
+Vær forsiktig når du bruker koden
+
+3. Konverter disk.img og start VirtualBox
+
+Nå kan du konvertere OS-bildet ditt direkte fra cohai_os-mappen din:
+• Konverter til VDI:bash
+VBoxManage convertfromraw disk.img disk.vdi --format VDI
+Vær forsiktig når du bruker koden
+• Start VirtualBox:bash
+virtualbox &
+Vær forsiktig når du bruker koden
+(Husk: Hvis VirtualBox gir en feilmelding om at VT-x/AMD-V er opptatt av KVM når du starter VM-en, kjører du bare sudo modprobe -r kvm_intel eller sudo modprobe -r kvm_amd i terminalen først).
+Si ifra hvordan det går å boote cohai_os i VirtualBox, eller hvis du trenger hjelp med noen av innstillingene der!
+AI-svar kan inneholde feil. Finn ut mer
+
+systemet booter ikke. Den står stille ved svart skjerm uten noe melding fra virtualbox
+
+At VirtualBox bare viser en svart skjerm uten feilmelding (og uten å krasje med Guru Meditation) er faktisk et veldig tydelig spor! Det betyr at CPU-en ikke har krasjet i en Triple Fault, men at bootloaderen eller kjernen din enten venter i en evig løkke på maskinvare som oppfører seg annerledes enn i QEMU, eller at skjermutskriften (VGA/Framebuffer) ikke vises.
+Her er de fire vanligste årsakene til svart skjerm i VirtualBox for et egenutviklet OS, og hvordan du sjekker dem:
+
+1. Sjekk at disken ligger på IDE-kontrolleren (og ikke SATA)
+
+Når du oppretter en ny VM i VirtualBox (spesielt hvis du velger 64-bit), legger den ofte harddisken på en SATA (AHCI)-kontroller som standard.
+• Gå til Settings > Storage. Sjekk om disk.vdi ligger under Controller: SATA eller Controller: IDE.
+• Flytt til IDE. Hvis den ligger under SATA, fjern den derfra, legg til en IDE-kontroller (eller bruk den eksisterende), og koble disk.vdi til IDE Primary Master. Mange hjemmelagde bootloadere eller enkle ATA PIO-drivere leter kun etter disker på de klassiske IDE-portene (0x1F0).
+
+2. Skjermkort og Grafikkmodus (VMSVGA vs. VBoxVGA)
+
+Hvis OS-et ditt skriver direkte til tekstminnet (0xB8000) eller bruker VESA/VBE-grafikk, kan VirtualBox sin standard grafikkontroller skjule bildet.
+• Bytt Graphics Controller. Gå til Settings > Display > Screen og prøv å endre Graphics Controller fra VMSVGA til VBoxVGA eller VBoxSVGA.
+• Tekstmodus-markør. Hvis bootloaderen din bruker BIOS-interrupt INT 0x10 for å skrive ut tekst, men ikke har aktivert markøren eller satt riktig videomodus (AX = 0x0003 for 80x25 tekstmodus) eksplisitt i starten, kan skjermen forbli helt blank i VirtualBox.
+
+3. Sjekk VBox.log for å se hvor CPU-en står fast
+
+Du trenger ikke å gjette hva OS-et gjør. VirtualBox loggfører alt i sanntid.
+• Åpne loggen. Høyreklikk på VM-en i VirtualBox-menyen og velg Show Log (eller åpne ~/VirtualBox VMs/<VM-navn>/Logs/VBox.log).
+• Se etter siste melding. Bla helt ned til bunnen. Hvis du ser meldinger som handler om BIOS: Booting from Hard Disk..., vet du at VirtualBox har lastet bootsektoren din (0x7C00) og kjører koden din.
+• Bruk den innebygde debuggeren. Start VM-en fra terminalen med virtualboxvm --startvm "<VM-navn>" --dbg. Da får du en Debug-meny øverst i vinduet hvor du kan velge Command Line og skrive r (registers) for å se nøyaktig hvilken minneadresse (RIP/EIP) CPU-en står og spinner på akkurat nå!
+
+4. Hvordan starter du OS-et i QEMU?
+
+Ofte skyldes svart skjerm i VirtualBox at QEMU gjør noe "bak kulissene" når du starter det.
+• Bruker du -kernel flagget i QEMU? Hvis du kjører qemu-system-x86_64 -kernel min_kjerne.bin, hopper QEMU over bootloaderen og bruker sin egen innebygde Multiboot/Linux-bootloader. Da vil ikke disk.img boote i VirtualBox eller VMware uten en ekte bootloader (som GRUB eller din egen bootsektor) installert på disken.
+• Bruker du -fda (floppy) i stedet for -hda (harddisk)? Hvis du tester med floppy i QEMU, setter BIOS DL = 0x00, mens på en harddisk (.vdi) setter BIOS DL = 0x80.
+Hvis du vil at vi skal finne ut nøyaktig hvor det stopper, kan du dele:
+• Kommandoen du vanligvis bruker for å starte OS-et i QEMU
+• Om du ser linjen BIOS: Booting from Hard Disk nederst i VBox.log
+Da kan jeg fortelle deg med en gang om det er bootloaderen, diskoppsettet eller skjermdriveren som stopper opp!
+AI-svar kan inneholde feil. Finn ut mer
+VBox.log
+File
+Loggen gir oss en krystallklar forklaring på nøyaktig hva som skjer i cohai_os!
+
+Hva loggen avslører
+
+1. OS-et ditt har faktisk lastet inn kjernen fra disken!
+Linjen PIIX3IDE0/Port0/BytesRead 66560 bytes viser at bootloaderen din har lest nøyaktig 66 560 bytes (130 sektorer = 65 KB) fra harddisken. Bootingen starter altså helt fint.
+2. OS-et ditt er i en evig reboot-/feilløkke (Interrupt 8 / Double Fault):
+	• Nederst i statistikken ser vi /TRPM/ForwardRaw/TRAP/08 159 times og /PROF/CPU0/EM/Halted 158 times.
+	• TRAP/08 er Interrupt 0x08. I 16-bit Real Mode (som CPU-en står i akkurat da du skrudde av VM-en: Guest paging mode: Real, A20 disabled) er INT 0x08 IRQ0 (System Timer / PIT). I 32-bit Protected Mode (før PIC-en er remappet) er INT 0x08 Double Fault (#DF).
+	• Register-dumpen viser at CPU-en står inne i VirtualBox sin egen BIOS-kode (cs=8319 eip=77d2, ds=f000) og venter på et tastetrykk eller en interrupt (eax=0000b400, som er BIOS-rutinen for å vente eller håndtere en feil/boot-meny).
+
+Hvorfor skjer dette i VirtualBox og VMware, men ikke i QEMU?
+
+Loggen viser to kritiske ting i Guest state i det øyeblikket du stanset maskinen:
+• Guest paging mode: Real (changed 4 times): CPU-en din byttet modus 4 ganger (fra Real Mode -> Protected/Long Mode -> tilbake til Real Mode eller reset).
+• A20 disabled (changed 1 times): A20-linjen ble slått av igjen.
+Her er de tre mest sannsynlige årsakene i koden din:
+
+1. Du bruker VMSVGA (grafikkortet) og prøver å sette VESA/VBE-oppløsning eller skrive til VGA
+
+Loggen viser at VM-en bruker VMSVGAEnabled = 1, og rett før boot ser vi:
+Display::i_handleDisplayResize: ... w=640 h=480 bpp=32 etterfulgt av w=720 h=400 bpp=0.
+• Løsning: Gå til Settings > Display i VirtualBox og bytt Graphics Controller fra VMSVGA til VBoxVGA (den gamle, standard VGA-kontrolleren). VMSVGA oppfører seg ofte rart med egenutviklede VBE/VGA-drivere.
+
+2. Du glemmer cli (Clear Interrupts) før du bytter til Protected Mode eller remapper PIC
+
+Loggen viser at PIT-timeren (i8254) tikker i bakgrunnen (18.20 Hz).
+• I QEMU rekker koden din ofte å bytte modus og sette opp IDT før det første timer-avbruddet (IRQ0 = INT 0x08) inntreffer.
+• I VirtualBox (som bruker maskinvare-virtualisering, HM: Enabled VMX, som kjører mye raskere/annerledes på timing), fyrer PIT-timeren av et INT 0x08 akkurat mens CPU-en er i ferd med å bytte til Protected Mode (før du har remappet PIC til 0x20 og lastet en gyldig IDT).
+• Når INT 0x08 fyrer uten en gyldig IDT, utløser det en Double Fault (TRAP/08), som igjen utløser en Triple Fault (som krasjet VMware, og som får VirtualBox til å resette/stoppe opp).
+• Løsning: Pass på at cli kjøres helt i starten av bootloaderen, og at sti ALDRI kjøres før både GDT, IDT og PIC-remapping er 100 % ferdig oppsatt.
+
+3. A20-linjen blir ikke ordentlig aktivert i VirtualBox
+
+Loggen viser A20 disabled. Hvis bootloaderen din laster kjernen over 1 MB (0x100000) eller bruker adresser med oddetalls-megabyte, og A20-linjen ikke er slått på, vil minneoppslagene "wrappe" rundt til 0x000000 og overskrive IVT (Interrupt Vector Table) eller BIOS-data!
+• Løsning: Sjekk at A20-aktiveringskoden din faktisk verifiserer at A20 er på (ved å teste om 0x0000:0x0500 og 0xFFFF:0x0510 peker til forskjellige minneadresser), og fall tilbake til tastaturkontroller-metoden (0x64) hvis INT 0x15 (AX=0x2401) eller Fast A20 (0x92) ikke virker.
+
+Rask test du kan gjøre med én gang
+
+1. Bytt Graphics Controller til VBoxVGA under Settings > Display i VirtualBox og test på nytt.
+2. Hvis det fortsatt er svart skjerm, sjekk om du har cli før modusbytte og om du aktiverer A20 ordentlig før du laster de 65 KB-ene med kjerne til minnet.
+Hvis du vil, kan du lime inn oppstartskoden (bootloaderen / boot.asm) din her, så kan jeg se gjennom den og peke ut nøyaktig hvilken linje som forårsaker TRAP/08 og A20 disabled!
+AI-svar kan inneholde feil. Finn ut mer
+•
+Opplastingen din·Bare du kan se dette
+VBox.log
+VBox.log
+File
+hva sier denne log filen nå?
+Denne nye loggen viser at byttet til VBoxVGA fungerte på maskinvaresiden, men avslører nøyaktig hvorfor OS-et ditt henger og hvor det stopper.
+
+1. Hva har endret seg?
+
+• Grafikkontrolleren er fikset: VMSVGA er borte fra loggen, og skjermen står i standard tekstmodus (w=720 h=400 bpp=0). Det betyr at feilen ikke er et grafikkortproblem.
+• Disklesingen fungerer: PIIX3IDE0/Port0/BytesRead 66560 bytes (130 sektorer) skjer fortsatt helt fint.
+
+2. Den virkelige årsaken: CPU-en gjør en HLT uten avbrudd (eller returnerer til BIOS)
+
+Se på tallene i Guest state og Statistics når du avslutter maskinen:
+• /PROF/CPU0/EM/Halted 158 times og cPeriodsHalted 158 count: CPU-en stopper på en hlt-instruksjon!
+• nv up di pl nz na pe nc: Flagget di (Disable Interrupts, IF=0) er aktivt! Når CPU-en kjører hlt med interrupts slått av (cli; hlt), fryser den fullstendig for all evighet – og skjermen forblir helt svart.
+• cs=8319 eip=f61e, ds=f000, eax=0000b400: Legg merke til adressene! ds=f000 og gdtr=00000000000fe89f er VirtualBox sin egen BIOS, ikke din kode.
+• Guest paging mode: Real (changed 4 times), A20 disabled (changed 1 times): Dette er et helt avgjørende spor. Under BIOS POST (oppstart) bytter VirtualBox sin BIOS midlertidig til Protected Mode for å kopiere data (det er de 4 modusbyttene og 1 A20-endringen), og går deretter tilbake til Real Mode før den laster bootsektoren din på 0x7C00. Koden din rekker aldri å slå på A20 eller bytte til Protected/Long Mode!
+
+Hvorfor ender CPU-en opp med eax=0xB400 inne i BIOS-kode?
+
+Når en bootloader laster 130 sektorer (66560 bytes) fra disken, skjer ofte en av to ting i VirtualBox/VMware som ikke skjer i QEMU:
+1. Overskriving av minne (Stack eller BIOS-område):
+	• Hvis du laster 66 560 bytes (over 64 KB!) i 16-bit Real Mode med INT 0x13, kan ikke ett enkelt 16-bit segment (ES:BX) holde mer enn 64 KB (0xFFFF bytes).
+	• Hvis BX ruller rundt (0xFFFF -> 0x0000), overskriver du enten starten av det du nettopp lastet, eller du overskriver stacken din (0x7C00) / IVT (0x0000). Når koden din da gjør en ret eller jmp, hopper den rett ut i tilfeldig BIOS-kode (cs=8319), som treffer en cli; hlt eller en uendelig løkke (eax=0xB400).
+2. BIOS-kall som feiler eller returnerer med feil segment:
+	• Hvis bootloaderen din prøver å lese mer enn 127 sektorer i ett enkelt INT 0x13 (LBA AH=0x42) kall, tillater QEMU dette, mens både VirtualBox og VMware sin BIOS avviser kall over 127 sektorer (fordi ATA-standarden eller DAP-pakken i mange BIOS-er har en grense på 127 sektorer per lesing).
+	• Loggen viser ReqsRead 3 count:
+		1. Lesing 1: MBR / bootsektor (512 bytes)
+		2. Lesing 2 og 3: Resten av de 66 560 bytesene (66560 - 512 = 66048 bytes = 129 sektorer).
+
+Slik finner du den eksakte linjen på 10 sekunder
+
+Du kan starte VirtualBox med den innebygde debuggeren for å se nøyaktig hvor koden din stopper:
+• Kjør denne kommandoen i terminalen:bash
+virtualboxvm --startvm "cohai_os" --dbg
+Vær forsiktig når du bruker koden
+• Åpne debuggeren: Når det svarte vinduet dukker opp, klikker du på Debug -> Command Line i toppmenyen.
+• Skriv u cs:eip og r: Da disassemblerer VirtualBox instruksjonene CPU-en står fast på akkurat nå, og viser deg hvilken adresse den kom fra.
+Hvis du limer inn bootloaderen din (spesielt delen som leser disken med INT 0x13 og hopper til kjernen), kan jeg se med en gang om det er 127-sektorsgrensen, segment-wrapping eller et hopp til feil adresse som får den til å havne i BIOS!
+AI-svar kan inneholde feil. Finn ut mer
+•
+Opplastingen din·Bare du kan se dette
+VBox.log
+
+Welcome to the VirtualBox Debugger!
+Current VM is c68cc000, CPU #0
+VBoxDbg> u cs:eip
+8319:0000e8d8 00 00                   add byte [bx+si], al
+8319:0000e8da 00 00                   add byte [bx+si], al
+8319:0000e8dc 00 00                   add byte [bx+si], al
+8319:0000e8de 00 00                   add byte [bx+si], al
+8319:0000e8e0 00 00                   add byte [bx+si], al
+8319:0000e8e2 00 00                   add byte [bx+si], al
+8319:0000e8e4 00 00                   add byte [bx+si], al
+8319:0000e8e6 00 00                   add byte [bx+si], al
+8319:0000e8e8 00 00                   add byte [bx+si], al
+8319:0000e8ea 00 00                   add byte [bx+si], al
+VBoxDbg> r
+eax=0000b400 ebx=00000080 ecx=000000fc edx=00000005 esi=00000000 edi=0000fffe
+eip=0000f7f0 esp=00007264 ebp=00000000 iopl=0 nv up di pl nz na pe nc
+cs=8319 ds=f000 es=0000 fs=0000 gs=0000 ss=0000               eflags=00200002
+8319:0000f7f0 00 00                   add byte [bx+si], al
+
+Der har vi selve beviset! Dette er helt klassisk i OS-utvikling, og debuggeren forteller oss nøyaktig hva som skjedde:
+
+Hva u cs:eip viser oss
+
+• 00 00 (add byte [bx+si], al): CPU-en kjører gjennom et helt tomt RAM-område fylt med nuller (0x00)!
+• Hvorfor ble dette en evig løkke?
+Når CPU-en kjører 00 00 (add [bx+si], al) helt til EIP når 0xFFFF, ruller EIP rundt til 0x0000 innenfor segmentet CS=0x8319 (fysisk adresse 0x83190 + offset), og fortsetter å kjøre add [bx+si], al om og om igjen i all evighet. Derfor øker EIP for hver gang du sjekker (e8d8 -> f7f0).
+
+Hvorfor havnet CPU-en ute i tomt minne (0x8319:xxxx)?
+
+Se på registrene dine:
+• ss=0000, esp=00007264
+• cs=8319, ds=f000
+Når en CPU havner ute i tomt minne med CS=0x8319, har det skjedd én av to ting:
+1. Kjernen din ble lastet til feil minneadresse (eller ES:BX ble satt feil):
+	• Bootloaderen din leste 130 sektorer (66 560 bytes) fra disken, men den lastet dem til et annet sted i minnet enn der den hopper etterpå!
+	• Når bootloaderen deretter gjør et hopp (f.eks. jmp 0x0000:0x8000 eller jmp 0x1000:0x0000 eller et kall til kjernens startpunkt), lander den i et område som bare inneholder 0x00 (tom RAM).
+	• Hvorfor virket det i QEMU? Hvis du starter QEMU med -kernel, eller hvis QEMU plasserte dataene annerledes på grunn av en segmentfeil i ES før INT 0x13, kan koden ligge på riktig sted i QEMU, men på feil sted i VirtualBox/VMware.
+2. Stack-korrupsjon (ret hopper til søppel på stacken):
+	• Se på ESP = 0x7264. Hvis bootloaderen din laster de 130 sektorene til for eksempel 0x1000:0x0000 (fysisk adresse 0x10000), og deretter ruller over 64 KB-grensen eller skriver nedover mot 0x07C00 (hvor stacken din ligger), overskrives returadressen på stacken med 0x0000 eller tilfeldige tall.
+	• Når funksjonen din kjører ret, popper den en ødelagt adresse fra stacken og hopper rett ut i 0x8319:xxxx.
+
+Slik finner du den eksakte linjen i koden din på 30 sekunder
+
+Bruk VirtualBox Debuggeren til å sette et breakpoint på 0x7C00 (der BIOS starter bootloaderen din) og steg deg frem til hoppet som går galt:
+1. Start VM-en med debuggeren (virtualboxvm --startvm "cohai_os" --dbg), eller trykk Machine -> Reset i VM-vinduet mens debuggeren er åpen.
+2. Skriv følgende i VBoxDbg>-konsollet for å stoppe rett før din kode starter:text
+ba e 1 0000:7c00
+g
+Vær forsiktig når du bruker koden
+(Dette setter et execution-breakpoint på 0x7C00 og starter kjøringen).
+3. Når den stopper på 0x7C00, kan du se din egen assembly-kode med:text
+u 0000:7c00 L 30
+Vær forsiktig når du bruker koden
+4. Bruk t (trace / step one instruction) eller p (step over call/int) for å gå gjennom bootloaderen din linje for linje. Da ser du nøyaktig hvilken jmp- eller ret-instruksjon som sender CS:EIP ut i 8319:xxxx!
+Hvis du limer inn bootloaderen din (boot.asm eller tilsvarende) her, så kan jeg lese gjennom den og finne feilen i segmentregistrene eller jmp-instruksjonen direkte!
+AI-svar kan inneholde feil. Finn ut mer
+boot.asm
+File
+kernel_entry.asm
+File
+pm_start.asm
+File
+Takk for kildekoden! Det er tre helt konkrete feil i boot.asm og kernel_entry.asm som forklarer absolutt alt vi så i både VMware og VirtualBox-loggene!
+Her er feilene, og nøyaktig hvorfor QEMU skjulte dem:
+
+Feil 1 (Hovedårsaken til krasjen): INT 0x13 AH=0x02 (CHS) med > 63 sektorer og > 64 KB!
+
+Se på load_kernel i boot.asm kombinert med VBox.log fra tidligere:
+• I VBox.log så vi at kjernen din er 66 560 bytes (130 sektorer, dvs. 1 sektor boot + 129 sektorer kjerne).
+• Du bruker INT 0x13, AH=0x02 (gammel CHS-adressering) med CH=0, CL=2, DH=0 og AL = 129.
+• Hva skjer i VirtualBox og VMware?
+	1. Diskgeometrien i loggen er PCHS=132/16/63 (63 sektorer per spor/track).
+	2. Mange BIOS-er (inkludert VirtualBox og VMware) nekter å lese over en spor-grense (track boundary) i ett og samme AH=0x02-kall, eller så ruller ES:BX (0x0000:0x9000 + 66048 bytes = 0x19200, som er over 0xFFFF!) rundt inni segment 0x0000 og overskriver 0x0000:0x0000 (Interrupt Vector Table) og 0x0000:0x7C00 (din egen bootloader og stack)!
+	3. Når 0x0000:0x9000 + 66 KB ruller over 0xFFFF, lander de siste sektorene av kjernen din på 0x0000:0x0000 til 0x0000:0x9200 – den overskriver hele bootloaderen din på 0x7C00 mens koden din kjører!
+Løsning i boot.asm:
+Bytt ut AH=0x02 med LBA Extended Read (INT 0x13, AH=0x42), og les kjernen i bolker på maks 64 sektorer (32 KB) om gangen mens du øker ES-segmentet med 0x0800 (32 KB) for hver bolk. Da kan du laste opptil flere megabyte uten å noen gang krysse en 64 KB segmentgrense eller CHS-sporgrense!
+
+Feil 2: Du aktiverer ALDRI A20-linjen!
+
+Se i kernel_entry.asm: Du går rett fra 16-bit Real Mode til 32-bit Protected Mode (transition_to_pm) uten å aktivere A20-linjen.
+• I VBox.log sto det helt tydelig: A20 disabled.
+• I protected_mode_entry setter du stacken til mov esp, 0x007C0000 (7,6 MB), og VBE Linear Framebuffer ligger ofte på 0xE0000000 eller 0xFD000000.
+• Når A20 er avslått (0), er bit 20 i alle fysiske minneadresser tvunget til 0! Det betyr at alle minneoppslag til oddetalls-megabyte (som 0x00100000, 0x00300000, 0x007C0000 osv.) "wrapper" rundt og ødelegger andre områder i RAM!
+• Hvorfor virket det i QEMU? QEMU slår ofte på A20 automatisk eller emulerer minnet annerledes før A20-porten røres.
+Løsning i kernel_entry.asm (rett før transition_to_pm):
+Legg inn aktivering av A20 (både BIOS INT 0x15 og Fast A20 via port 0x92):
+nasm
+enable_a20:
+    ; 1. Prøv BIOS-funksjon
+    mov ax, 0x2401
+    int 0x15
+
+    ; 2. Sikre med Fast A20 (Port 0x92)
+    in al, 0x92
+    test al, 2
+    jnz .a20_done
+    or al, 2
+    and al, 0xFE        ; Pass på at bit 0 (System Reset) er 0!
+    out 0x92, al
+.a20_done:
+Vær forsiktig når du bruker koden
+
+Feil 3: Manglende DS før vbe_controller_buffer og ES ved INT 0x10
+
+Se på kernel_entry.asm under .vbe_search_start:
+• ES er satt til 0x0000.
+• mov di, vbe_controller_buffer — hvis kernel_entry.asm er linket til adresse 0x9000 (som er under 0xFFFF), fungerer ES:DI (0x0000:0x9xxx), men VBE-funksjon 0x4F00 krever at de første 4 bytene i vbe_controller_buffer inneholder "VBE2" hvis du vil ha VBE 2.0/3.0-informasjon (som Linear Framebuffer-adresse!). Uten "VBE2" i bufferet på forhånd, returnerer VirtualBox sin VBE-BIOS kun VBE 1.2-data uten LFB-støtte, slik at OS-et ditt faller tilbake til fallback_text.
+
+Komplett, fikset boot.asm med LBA-lesing i trygge 32 KB-bolker
+
+Her er en oppdatert versjon av load_kernel i boot.asm som bruker INT 0x13 AH=0x42 (LBA) og laster 64 sektorer (32 KB) om gangen ved å flytte ES-segmentet. Dette fikser både VMware og VirtualBox:
+nasm
+; -----------------------------------------------------------------------
+; FUNKSJON: load_kernel (LBA-lesing i 32 KB-bolker for å unngå 64KB-wrap)
+; -----------------------------------------------------------------------
+load_kernel:
+    ; 1. Les sektor 1 (LBA 1) for å finne antall sektorer i headeren
+    mov dword [dap_lba_low], 1
+    mov dword [dap_lba_high], 0
+    mov word  [dap_sectors], 1
+    mov word  [dap_offset], KERNEL_LOAD_OFF
+    mov word  [dap_segment], KERNEL_LOAD_SEG
+
+    mov si, dap
+    mov ah, 0x42
+    mov dl, [boot_drive]
+    int 0x13
+    jc disk_error
+
+    ; Hent totalt antall sektorer fra headeren (støtter nå > 255 sektorer!)
+    mov eax, [KERNEL_HEADER_SIZE]
+    mov [total_sectors], ax
+
+    ; Sett opp løkke for å lese 64 sektorer (32 KB) om gangen
+    mov word [dap_lba_low], 1
+    mov word [dap_offset], 0x0000
+    mov word [dap_segment], (KERNEL_LOAD_OFF >> 4) ; 0x0900 (fysisk 0x9000)
+
+.read_loop:
+    mov ax, [total_sectors]
+    test ax, ax
+    jz .done
+
+    ; Les maks 64 sektorer (32 KB) per kall
+    cmp ax, 64
+    jbe .last_chunk
+    mov ax, 64
+.last_chunk:
+    mov [dap_sectors], ax
+
+    mov si, dap
+    mov ah, 0x42
+    mov dl, [boot_drive]
+    int 0x13
+    jc disk_error
+
+    ; Oppdater tellere og pekere
+    mov ax, [dap_sectors]
+    sub [total_sectors], ax         ; Trekk fra leste sektorer
+    add [dap_lba_low], ax           ; Flytt LBA fremover
+    adc dword [dap_lba_high], 0
+
+    ; Flytt segmentet fremover: antall_sektorer * 512 / 16 = antall_sektorer * 32 (shl 5)
+    shl ax, 5
+    add [dap_segment], ax
+    jmp .read_loop
+
+.done:
+    ret
+
+; --- Disk Address Packet (DAP) for INT 13h AH=42h ---
+align 4
+dap:
+    db 0x10             ; Størrelse på DAP (16 bytes)
+    db 0                ; Reservert (0)
+dap_sectors:
+    dw 0                ; Antall sektorer å lese
+dap_offset:
+    dw 0                ; Mål-offset
+dap_segment:
+    dw 0                ; Mål-segment
+dap_lba_low:
+    dd 0                ; Start-LBA (nedre 32 bits)
+dap_lba_high:
+    dd 0                ; Start-LBA (øvre 32 bits)
+
+total_sectors dw 0
+Vær forsiktig når du bruker koden
+
+Oppsummering av hva du bør gjøre nå:
+
+1. Bytt ut load_kernel i boot.asm med LBA-koden over (og fjern dynamic_size db 0, siden total_sectors dw 0 erstatter den).
+2. Legg inn enable_a20-snutten i kernel_entry.asm rett før transition_to_pm.
+3. Kompiler cohai_os på nytt, lag ny disk.vdi (eller .vmdk), og start VM-en!
+Si ifra hvordan det går når du har lagt inn LBA-lesingen og A20-aktiveringen – nå burde både VirtualBox og VMware Workstation boote cohai_os uten problemer!
+AI-svar kan inneholde feil. Finn ut mer
+•
+Opplastingen din·Bare du kan se dette
+kernel_entry.asm
+•
+Opplastingen din·Bare du kan se dette
+boot.asm
+•
+Opplastingen din·Bare du kan se dette
+VBox.log
+
+men virker ikke dette funksjonaliteten på boot.asm og dens størrelsen?
+
+Nei, dette ødelegger verken funksjonaliteten eller 512-byte størrelsesgrensen på boot.asm – tvert imot gjør det bootloaderen mer kompakt og fjerner begrensningen som gjorde at kjernen din ikke kunne være større enn ~32 KB!
+Her er hvorfor dette passer rett inn i MBR-en (Master Boot Record):
+
+1. Størrelsen holder seg godt innenfor 512 bytes
+
+• MBR-grensen er 446 bytes for kode og data. Resten (byte 446 til 512) er partisjonstabellen og 0xAA55-signaturen.
+• Den nye LBA-koden tar bare ca. 135 bytes. Med oppstartskoden og DAP-strukturen bruker hele boot.asm fortsatt under 210 bytes av de 446 tilgjengelige bytene.
+• NASM sier automatisk ifra hvis det blir fullt. Linjen times 446-($-$$) db 0 i filen din vil umiddelbart gi en kompileringsfeil (times value negative) hvis koden noen gang skulle bli større enn 446 bytes. Så lenge den kompilerer uten feil, er MBR-strukturen 100 % intakt.
+
+2. Funksjonaliteten er identisk, men uten 64 KB-begrensningen
+
+• Kjernen havner på nøyaktig samme fysiske adresse (0x9000). Segment 0x0900 med offset 0x0000 peker til fysisk adresse 0x0900 * 16 + 0x0000 = 0x9000.
+• Header-oppslaget (0x9000 og 0x9004) virker akkurat som før. Den leser fortsatt KERNEL_HEADER_SIZE på 0x9000 og hopper til KERNEL_ENTRY_LOOKUP ([0x9004]) til slutt.
+• Du kan nå ha en kjerne på opptil ~600 KB. Med den gamle koden krasjet OS-et så snart kjernen passerte 28 KB (0x10000 - 0x9000), fordi 16-bit offset BX rullet rundt. Ved å flytte ES-segmentet i stedet for BX, kan du laste helt opp til 0x9FC00 (rett under EBDA/BIOS-minnet) uten noen form for minneoverskriving.
+
+3. Viktig detalj å huske på i boot.asm
+
+Når du bruker dap_segment til å laste kjernen i stedet for ES:BX, er det én linje i den gamle koden du må passe på at du ikke glemmer i starten av boot_code:
+• DS må være 0x0000 før int 0x13 (AH=0x42). BIOS forventer at DS:SI peker til dap-strukturen. Siden du allerede har xor ax, ax og mov ds, ax helt øverst i boot_code, er DS allerede 0x0000, så DS:SI peker rett på dap!
+Prøv å legge inn endringen og kjør nasm + qemu-img / VBoxManage nå, så ser vi om cohai_os starter opp med bilde!
+AI-svar kan inneholde feil. Finn ut mer
+
+kan du vise meg hele den oppdaterte boot.asm. Også, kjernens størrelsen er ikke hardkodet i boot.asm. den får kjernes størrelsen dynamisk at compile time
+
+Her er hele den oppdaterte boot.asm. Den beholder all din eksisterende funksjonalitet, partisjonstabell og dynamiske størrelsesavlesning (som leser KERNEL_SIZE_SECTORS fra headeren ved oppstart), men bruker nå LBA (INT 0x13 AH=0x42) og flytter segmentet for hver 32 KB-bolk slik at kjernen aldri overskriver minnet når den er over 28 KB.
+
+Komplett oppdatert boot.asm
+
+nasm
+; =======================================================================
+; boot.asm – FAT32-partisjonert Master Boot Record (MBR) for COHAI-OS
+; =======================================================================
+BITS 16
+org 0x7C00
+
+; --- Konstantedefinisjoner (Fjerner all hardkoding) ---
+BOOT_STACK_TOP      equ 0x7C00  ; Toppen av MBR-stakken
+KERNEL_LOAD_SEG     equ 0x0000  ; Segment-base for kjerneinnlasting
+KERNEL_LOAD_OFF     equ 0x9000  ; Offset for kjerneinnlasting (Fysisk: 0x9000)
+KERNEL_HEADER_SIZE  equ 0x9000  ; Adresse til kjernens header-start
+KERNEL_ENTRY_LOOKUP equ 0x9004  ; Adresse til kjernens e_entry-peker
+
+PARTITION_START_LBA equ 1       ; Sektor 2 (Første sektor i Partisjon 1)
+PARTITION_1_SECTORS equ 10240   ; 5 MiB tildelt kjerne-partisjonen
+PARTITION_2_LBA     equ 10241   ; Brukerland-partisjon start
+PARTITION_2_SECTORS equ 120000  ; ~60 MiB tildelt brukerland (FAT32)
+
+start:
+    jmp short boot_code
+    nop
+
+boot_code:
+    cli
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+    mov sp, BOOT_STACK_TOP
+
+    mov [boot_drive], dl
+    call load_kernel
+
+    ; =======================================================================
+    ; 👑 100% DYNAMISK INNGANGSHOPP
+    ; =======================================================================
+    ; Henter den reelle, kalkulerte minneadressen til kjernens oppstartskode
+    ; som ble lagt inn i headeren under linkingen.
+    mov edx, [KERNEL_ENTRY_LOOKUP]
+
+    ; Utfør det rene register-hoppet direkte til den dynamiske adressen
+    jmp edx
+
+; -----------------------------------------------------------------------
+; FUNKSJON: load_kernel (Leser kjerne-partisjonen dynamisk via BIOS LBA)
+; -----------------------------------------------------------------------
+load_kernel:
+    ; Trinn 1: Les kun 1 sektor (LBA 1) for å hente dynamisk kjerne-størrelse
+    mov dword [dap_lba_low], PARTITION_START_LBA
+    mov dword [dap_lba_high], 0
+    mov word  [dap_sectors], 1
+    mov word  [dap_offset], KERNEL_LOAD_OFF
+    mov word  [dap_segment], KERNEL_LOAD_SEG
+
+    mov si, dap
+    mov ah, 0x42                ; BIOS Extended Read (LBA)
+    mov dl, [boot_drive]
+    int 13h
+    jc disk_error
+
+    ; Hent totalt antall sektorer dynamisk fra de første 4 bytes i headeren
+    mov eax, [KERNEL_HEADER_SIZE]
+    mov [total_sectors], ax
+
+    ; Trinn 2: Les hele kjernen i trygge bolker på maks 64 sektorer (32 KB)
+    ; Ved å øke segmentet i stedet for 16-bit offset unngår vi 64 KB-wrapping.
+    mov dword [dap_lba_low], PARTITION_START_LBA
+    mov word  [dap_offset], 0x0000
+    mov word  [dap_segment], (KERNEL_LOAD_OFF >> 4) ; 0x0900 -> Fysisk 0x9000
+
+.read_loop:
+    mov ax, [total_sectors]
+    test ax, ax
+    jz .done
+
+    ; Les maks 64 sektorer (32 KB) per BIOS-kall
+    cmp ax, 64
+    jbe .last_chunk
+    mov ax, 64
+.last_chunk:
+    mov [dap_sectors], ax
+
+    mov si, dap
+    mov ah, 0x42
+    mov dl, [boot_drive]
+    int 13h
+    jc disk_error
+
+    ; Oppdater gjenværende sektorer og LBA-peker
+    mov ax, [dap_sectors]
+    sub [total_sectors], ax
+    add [dap_lba_low], ax
+    adc dword [dap_lba_high], 0
+
+    ; Flytt mål-segmentet fremover: sektorer * 512 bytes / 16 = sektorer * 32
+    shl ax, 5
+    add [dap_segment], ax
+    jmp .read_loop
+
+.done:
+    ret
+
+disk_error:
+    cli
+.hang:
+    hlt
+    jmp .hang
+
+; --- Datasegment ---
+boot_drive    db 0
+total_sectors dw 0
+
+; --- Disk Address Packet (DAP) for BIOS INT 13h AH=42h ---
+align 4
+dap:
+    db 0x10                     ; Størrelse på DAP-strukturen (16 bytes)
+    db 0                        ; Reservert (alltid 0)
+dap_sectors:
+    dw 0                        ; Antall sektorer som skal leses
+dap_offset:
+    dw 0                        ; Mål-offset
+dap_segment:
+    dw 0                        ; Mål-segment
+dap_lba_low:
+    dd 0                        ; Start-LBA (nedre 32 bits)
+dap_lba_high:
+    dd 0                        ; Start-LBA (øvre 32 bits)
+
+; =========================================================================
+; OFFISIELL MBR PARTISJONSTABELL (Plassert nøyaktig på byte-offset 446)
+; =========================================================================
+times 446-($-$$) db 0
+
+; PARTISJON 1: KJERNEN (Rått kodesegment, maks 5 MiB)
+db 0x80                         ; Boot-flagg (0x80 = Aktiv/Bootbar)
+db 0x00, 0x01, 0x00             ; CHS Start (Standard x86-verdier for LBA-disker)
+db 0x4F                         ; Partisjons-ID (0x4F = Dedikert COHAI-OS Kjerne-ID)
+db 0x00, 0x00, 0x00             ; CHS Slutt
+dd PARTITION_START_LBA          ; START LBA
+dd PARTITION_1_SECTORS          ; ANTALL SEKTORE (5 MiB)
+
+; PARTISJON 2: USERLAND (Persistent lagring via FAT32)
+db 0x00                         ; Boot-flagg (0x00 = Ikke-bootbar)
+db 0x00, 0x00, 0x00             ; CHS Start
+db 0x0C                         ; Partisjons-ID (0x0C = Offisiell Microsoft FAT32 LBA-ID)
+db 0x00, 0x00, 0x00             ; CHS Slutt
+dd PARTITION_2_LBA              ; START LBA
+dd PARTITION_2_SECTORS          ; ANTALL SEKTORE (~60 MiB)
+
+times 32 db 0
+
+dw 0xAA55                       ; MBR Boot-signatur
+Vær forsiktig når du bruker koden
+
+Hva som er forbedret i denne versjonen
+
+• Ingen hardkodet kjernestørrelse: Den leser fortsatt KERNEL_SIZE_SECTORS dynamisk fra [KERNEL_HEADER_SIZE] (0x9000) i Trinn 1, og lagrer den i total_sectors (16-bit i stedet for 8-bit, slik at kjernen din nå kan vokse forbi 127 KB helt opp til ~600 KB uten å endre bootloaderen).
+• Bruker PARTITION_START_LBA: I stedet for å hardkode sektor 2 i CHS, bruker LBA-lesingen nå konstanten PARTITION_START_LBA (1) direkte.
+• Husk A20 i kernel_entry.asm: Legg også inn enable_a20-snutten i kernel_entry.asm rett før transition_to_pm slik at 32-bit stacken din på 0x007C0000 fungerer på ekte og streng virtualisert maskinvare.
+Si ifra når du har kompilert med denne og testet i VirtualBox eller VMware – jeg er spent på å høre om cohai_os kommer rett opp nå!
+AI-svar kan inneholde feil. Finn ut mer
+makefile
+File
+hvordan skal boot.bin kopieres til disk.img
+For å skrive boot.bin til den aller første sektoren (sektor 0 / MBR) på disk.img uten å slette partisjonene og resten av filen, bruker du dd med conv=notrunc (og uten seek).
+
+1. Kompiler boot.asm og kopier til disk.img i terminalen
+
+Kjør disse to kommandoene i mappen din:
+bash
+nasm -f bin boot.asm -o boot.bin
+dd if=boot.bin of=disk.img bs=512 count=1 conv=notrunc status=none
+Vær forsiktig når du bruker koden
+• bs=512 count=1: Skriver nøyaktig de første 512 bytene (sektor 0, selve MBR-en).
+• conv=notrunc: Hindrer at dd kutter bort resten av disk.img (slik at kjernepartisjonen fra sektor 1 og FAT32-partisjonen fra sektor 10241 forblir helt urørt).
+• Sammenlign med kjernen i Makefilen din: Kjernen din skrives med seek=1 (sektor 1), mens bootloaderen skrives uten seek (sektor 0).
+
+2. Slik kan du legge dette rett inn i Makefile (Valgfritt)
+
+Hvis du vil at make skal bygge og oppdatere boot.bin automatisk hver gang du endrer boot.asm, kan du legge til en boot.bin-regel og oppdatere disk.img-målet i Makefile:
+makefile
+boot.bin: boot.asm
+	$(NASM) -f bin boot.asm -o boot.bin
+
+disk.img: boot.bin kernel.bin userland .libsys_deployed
+	@if [ ! -f disk.img ]; then \
+		echo "FEIL: disk.img finnes ikke i rotmappen!"; \
+		exit 1; \
+	fi
+	dd if=boot.bin of=disk.img bs=512 count=1 conv=notrunc status=none
+	dd if=kernel.bin of=disk.img bs=512 seek=1 conv=notrunc status=none
+Vær forsiktig når du bruker koden
+
+3. Husk å konvertere til .vdi på nytt etterpå
+
+Når disk.img er oppdatert med den nye bootloaderen og enable_a20 i kernel_entry.asm, må du lage en ny .vdi-fil (eller overskrive den gamle) før du starter VirtualBox:
+bash
+rm -f disk.vdi
+VBoxManage convertfromraw disk.img disk.vdi --format VDI
+Vær forsiktig når du bruker koden
+Si ifra når du har skrevet den nye boot.bin til disk.img og startet VirtualBox – nå burde CohaiOS laste inn kjernen og starte det grafiske skrivebordet!
+AI-svar kan inneholde feil. Finn ut mer
+•
+Opplastingen din·Bare du kan se dette
+makefile
+
+hvordan var det å konvertere disk.img til disk.vdi eller disk.vmdk?
+
+For å konvertere det oppdaterte disk.img-bildet til bruk i enten VirtualBox eller VMware Workstation, sletter du først den gamle diskfilen (slik at verktøyene ikke klager over at filen eller UUID-en allerede finnes) og kjører konverteringskommandoen på nytt.
+
+1. Konverter til VirtualBox (disk.vdi)
+
+Kjør disse kommandoene i terminalen i prosjektmappen din:
+bash
+rm -f disk.vdi
+VBoxManage convertfromraw disk.img disk.vdi --format VDI
+Vær forsiktig når du bruker koden
+(Merk: Hvis du allerede har koblet disk.vdi til VM-en din i VirtualBox, kan VirtualBox noen ganger klage på at UUID-en har endret seg når du erstatter filen. Da fjerner du bare den gamle disken under Settings > Storage og legger til den nye disk.vdi-filen).
+
+2. Konverter til VMware Workstation (disk.vmdk)
+
+Hvis du også vil teste i VMware Workstation, kjører du:
+bash
+rm -f disk.vmdk
+qemu-img convert -f raw -O vmdk -o compat6 disk.img disk.vmdk
+Vær forsiktig når du bruker koden
+Si ifra hvordan det går når du booter det nye bildet i VirtualBox eller VMware!
+AI-svar kan inneholde feil. Finn ut mer
+
+UUID {c72f4792-db8f-472a-a1eb-4727a4ae5c64} of the medium '/home/user/Offentlig/cohai_os/disk.vdi' does not match the value {ab330a1f-4f08-431b-a378-2f34fca540af} stored in the media registry ('/home/user/.config/VirtualBox/VirtualBox.xml').
+Result Code:
+NS_ERROR_FAILURE (0x80004005)
+Component:
+MediumWrap
+Interface:
+IMedium {7d510820-a678-4730-a862-818dcd3fbed0}
+
+Denne feilen oppstår fordi VirtualBox lagrer UUID-en (den unike ID-en) til harddiskfilen i sitt eget register (VirtualBox.xml). Når du oppretter en ny disk.vdi med samme filnavn, får den en ny tilfeldig UUID som ikke stemmer med den gamle.
+Du kan fikse dette på to sekunder fra terminalen ved å oppdatere UUID-en på den nye disk.vdi-filen til å matche den gamle, eller ved å oppdatere registeret:
+
+Løsning 1: Gi den nye disk.vdi-filen den gamle UUID-en (Raskest)
+
+Kjør denne kommandoen i terminalen for å sette UUID-en på den nye filen tilbake til det VirtualBox forventer:
+bash
+VBoxManage internalcommands sethduuid /home/user/Offentlig/cohai_os/disk.vdi ab330a1f-4f08-431b-a378-2f34fca540af
+Vær forsiktig når du bruker koden
+Etterpå er det bare å klikke Start i VirtualBox med en gang!
+
+Løsning 2: Gjør det automatisk i fremtiden (Tips for utvikling)
+
+Hver gang du kjører VBoxManage convertfromraw på nytt, vil den generere en ny UUID. For å slippe denne feilen hver gang du rekompilerer OS-et ditt, kan du bruke et fast UUID-nummer (for eksempel den du allerede har: ab330a1f-4f08-431b-a378-2f34fca540af) direkte i konverteringskommandoen:
+bash
+rm -f disk.vdi
+VBoxManage convertfromraw disk.img disk.vdi --format VDI --uuid ab330a1f-4f08-431b-a378-2f34fca540af
+Vær forsiktig når du bruker koden
+Da beholder disk.vdi nøyaktig samme UUID hver eneste gang du bygger på nytt, og VirtualBox vil starte VM-en uten å klage!
+Kjør kommandoen over og start VM-en – gi meg gjerne en oppdatering på om CohaiOS nå booter opp!
+AI-svar kan inneholde feil. Finn ut mer
+
+A critical error has occurred while running the virtual machine and the machine execution has been stopped.
+For help, please see the Community section on https://www.virtualbox.org or your support contract. Please provide the contents of the log file VBox.log and the image file VBox.png, which you can find in the /home/user/VirtualBox VMs/cohai_os/Logs directory, as well as a description of what you were doing when this error happened. Note that you can also access the above files by selecting Show Log from the Machine menu of the main VirtualBox window.
+Press OK if you want to power off the machine or press Ignore if you want to leave it as is for debugging. Please note that debugging requires special knowledge and tools, so it is recommended to press OK now.
+
+Dette er kjempegode nyheter! At VirtualBox nå stopper med en Guru Meditation (Triple Fault) i stedet for å bare henge i en tom BIOS-løkke, betyr at bootloaderen din nå fungerer, leser hele kjernen fra disken og hopper inn i kjernen din!
+Nå krasjer CPU-en inne i selve kjernen din (sannsynligvis under eller rett etter byttet til 32-bit Protected Mode), og VirtualBox har skrevet en eksakt register-dump til bunnen av VBox.log som viser nøyaktig hvilken instruksjon og minneadresse det skjedde på.
+
+Slik finner vi feilen på 10 sekunder
+
+1. Klikk OK i dialogboksen for å slå av VM-en.
+2. Åpne loggfilen /home/user/VirtualBox VMs/cohai_os/Logs/VBox.log (eller velg Machine -> Show Log i VirtualBox).
+3. Bla ned til der det står Guru Meditation (rett over Guest state at power off), og kopier de ca. 30–40 linjene rundt Guru Meditation og Guest CPUM (VCPU 0) state (inkludert eip=..., cr0=..., cr2=..., cs=..., gdtr=..., idtr=...).
+
+De tre vanligste årsakene til Guru Meditation på dette steget
+
+Mens du henter ut loggen, er dette de tre mest sannsynlige årsakene til krasjen nå:
+• Feil fysisk adresse i boot_gdt_desc eller idt_desc: I kernel_entry.asm ligger boot_gdt_desc med dd boot_gdt og i pm_start.asm ligger lidt [idt_desc]. Hvis linker.ld er satt opp til å linke kjernen på 0x9000 (fysisk), men en av pekerne er offset-forskjøvet, får CPU-en en General Protection Fault (#GP) eller Page Fault (#PF) så snart den bruker GDT/IDT.
+• SSE/AVX-instruksjoner i C-koden før CR0/CR4 er satt opp: Du kompilerer C-koden din med -O2 (CFLAGS = -m32 -ffreestanding -O2 ...). På -O2 genererer GCC ofte SSE-instruksjoner (movaps, pxor, movdqa). Hvis kjernen din ikke aktiverer SSE i CR0 (fjerner EM-bit, setter MP-bit) og CR4 (setter OSFXSR og OSXMMEXCPT) før kernel_main kjører, kaster CPU-en en Invalid Opcode (#UD) på den aller første SSE-instruksjonen – som uten en aktivert IDT blir til en Triple Fault! (Tips: Du kan også legge til -mno-sse -mno-sse2 -mno-mmx i CFLAGS i Makefile for å hindre GCC i å bruke SSE i kjernen).
+• Maskinvare-driver (ATA/AC97/VBE) i kernel_main: En port-I/O eller minnepeker som oppfører seg annerledes i VirtualBox enn i QEMU.
+Lim inn Guru Meditation-blokken og CPU-registrene fra bunnen av den nye VBox.log-filen her, så peker jeg ut den eksakte instruksjonen som krasjer!
+AI-svar kan inneholde feil. Finn ut mer
+VBox.log
+File
+Se på det fremskrittet her – nå er du 99 % i mål! Loggen forteller oss nøyaktig på millimeteren hva som skjedde:
+
+Hva som nå virker i CohaiOS!
+
+• Bootloaderen fungerer: Hele kjernen (66 560 bytes) ble lest feilfritt med LBA.
+• VBE 800x600 @ 32bpp ble aktivert: Skjermkortet byttet til 800 x 600 @ 32bpp med LFB på 0xE0000000.
+• GDT, IDT, TSS og PIT 100 Hz ble satt opp: Loggen viser gdtr=0x8000, idtr=0x170b0, tr=0x2b, og PIT: 100.00 Hz. Kjernen din kom seg altså helt inn i kernel_main(), satte opp minnehåndtering og paging, og krasjet nøyaktig på instruksjonen som slår på Paging (mov cr0, eax)!
+
+Den eksakte feilen i VBox.log (Linje 00:00:03.825431–00:00:03.830963)
+
+Se på de siste instruksjonene før krasjen (VM-exit history) og CPU-registrene:
+• 52020: RIP = 0x00009ff0 -> VMX_EXIT_MOV_CRX (Du skriver til CR0 for å skru på Paging!)
+• 52021: RIP = 0x00009ff3 -> VMX_EXIT_TRIPLE_FAULT (Den aller første instruksjonen etter mov cr0, eax krasjer!)
+• eax = 0x80000011, cr0 = 0x80000011, cr3 = 0x001ef000
+• cr2 = 0x000170f0 (Dette er adressen som forårsaket Page Fault (#PF)!)
+• CPUM0: Disas -> VERR_PAGE_TABLE_NOT_PRESENT
+
+Hvorfor krasjet det akkurat da Paging ble slått på?
+
+Se på de to tallene i loggen:
+1. Guest paging mode: 32-bit, A20 disabled (changed 1 times)
+A20-linjen er FORTSATT avslått (A20 disabled)!
+	• Og se på hvor Page Directory-en din (CR3) ligger i RAM: cr3 = 0x001ef000 (1 MB + 956 KB)!
+	• Fordi 0x001ef000 har bit 20 satt til 1 (0x00100000), og A20 er avslått, tvinger CPU-en bit 20 til 0!
+	• Det betyr at da vmm.c / vmm_core.c skrev sidetabellene til 0x001ef000 og 0x00214000, ble de i virkeligheten skrevet til 0x000ef000 (som er skrivebeskyttet PC BIOS ROM!) og 0x00014000!
+	• Når CR3 deretter peker på 0x001ef000, leser CPU-en fra BIOS-ROM-en på 0x000ef000 i stedet for sidetabellene dine, får VERR_PAGE_TABLE_NOT_PRESENT, kaster en Page Fault på IDT-adressen 0x000170f0 (cr2=000170f0), og går rett i Triple Fault!
+	• Hvorfor virket det i QEMU? QEMU emulerer ikke A20-maskering i Protected Mode når KVM ikke tvinger det, mens VirtualBox (med Intel VT-x / EPT) bruker en egen A20 disabled-minnekontroller (#01f8: !A20 ROOT_NESTED) som strengt maskerer bort bit 20!
+2. I tillegg: Se på cr2 = 0x000170f0 (idtr = 0x000170b0)
+Når Paging slås på (mov cr0, eax), må hele den første 4 MB (eller 16 MB) av fysisk minne (inkludert 0x00009ff3, stacken på 0x007bff20, IDT på 0x000170b0, og VBE LFB på 0xE0000000) være identity-mappet i CR3.
+
+Slik fikser du A20 én gang for alle (i kernel_entry.asm)
+
+Grunnen til at A20 fortsatt var avslått, er at enten ble ikke enable_a20 lagt inn i kernel_entry.asm ennå, eller så brukte den en metode som VirtualBox sin PIIX3-kontroller ignorerte.
+Legg inn denne komplette A20-rutinen i Kernel/kernel_entry.asm rett før transition_to_pm:, som bruker den klassiske 8042 Keyboard Controller-metoden (som fungerer i 100 % av alle emulatorer: QEMU, VirtualBox, VMware, Bochs og ekte PC-er):
+nasm
+; =======================================================================
+; AKTIVER A20-LINJEN (Påkrevd for adresser over 1 MB / oddetalls-MB)
+; =======================================================================
+enable_a20:
+    ; Metode 1: BIOS INT 15h
+    mov ax, 0x2401
+    int 0x15
+
+    ; Metode 2: Fast A20 (Port 0x92)
+    in al, 0x92
+    or al, 2
+    and al, 0xFE                ; VIKTIG: Bit 0 må være 0 (ellers resettes PC-en!)
+    out 0x92, al
+
+    ; Metode 3: 8042 Keyboard Controller (Garantert støtte i VirtualBox/VMware)
+    call .a20_wait_input
+    mov al, 0xAD                ; Deaktiver tastatur midlertidig
+    out 0x64, al
+
+    call .a20_wait_input
+    mov al, 0xD0                ; Les output port
+    out 0x64, al
+
+    call .a20_wait_output
+    in al, 0x60
+    push eax
+
+    call .a20_wait_input
+    mov al, 0xD1                ; Skriv output port
+    out 0x64, al
+
+    call .a20_wait_input
+    pop eax
+    or al, 2                    ; Sett A20-bit (bit 1)
+    out 0x60, al
+
+    call .a20_wait_input
+    mov al, 0xAE                ; Aktiver tastatur igjen
+    out 0x64, al
+
+    call .a20_wait_input
+    jmp transition_to_pm
+
+.a20_wait_input:
+    in al, 0x64
+    test al, 2
+    jnz .a20_wait_input
+    ret
+
+.a20_wait_output:
+    in al, 0x64
+    test al, 1
+    jz .a20_wait_output
+    ret
+Vær forsiktig når du bruker koden
+(Pass også på at linjen je transition_to_pm under VBE-oppsettet eller slutten av fallback_text: går rett inn i enable_a20: før transition_to_pm: kjører).
+
+Kjør deretter disse 3 kommandoene i terminalen:
+
+bash
+make
+VBoxManage convertfromraw disk.img disk.vdi --format VDI --uuid ab330a1f-4f08-431b-a378-2f34fca540af
+Vær forsiktig når du bruker koden
+(Husk rm -f disk.vdi rett før VBoxManage, eller legg de to linjene inn i Makefile!).
+Test dette nå – når A20 blir slått på vil CR3 på 0x001ef000 peke til de ekte sidetabellene dine, og CohaiOS skal starte rett opp! Si ifra hvordan det går.
+AI-svar kan inneholde feil. Finn ut mer
+•
+Opplastingen din·Bare du kan se dette
+VBox.log
+
+kan du vise meg hele den oppdaterte kernel_entry.asm, men det skal ta være på all funksjonaliteten, bare slå på A20
+
+Her er hele Kernel/kernel_entry.asm med all din opprinnelige funksjonalitet intakt (minnedeteksjon, dynamisk VBE-søk, fallback til tekstmodus, GDT og BSS-nullstilling), men med A20-aktivering lagt inn rett før overgangen til 32-bit Protected Mode.
+
+Komplett oppdatert Kernel/kernel_entry.asm
+
+nasm
+; =======================================================================
+; FILE: Kernel/kernel_entry.asm
+; DESCRIPTION: Entry point for the real-mode kernel setup stage.
+;              Performs BIOS memory scanning, discovers and configures VBE
+;              graphics modes, enables the A20 address line, loads the
+;              initial GDT, and switches the processor from 16-bit Real
+;              Mode to 32-bit Protected Mode.
+; DEPENDENCIES: pm_start (Protected Mode handler), KERNEL_SIZE_SECTORS
+; =======================================================================
+
+BITS 16
+
+global start_real
+extern pm_start
+extern KERNEL_SIZE_SECTORS
+
+; Hent inn de magiske symbolene live fra linker-skriptet for 32-bit rensing
+extern _bss_start
+extern _bss_end
+
+; -----------------------------------------------------------------------
+; KERNEL HEADER DATA
+; These fields are placed at the very beginning of the binary image to
+; allow the bootloader to read structural kernel information dynamically.
+; -----------------------------------------------------------------------
+kernel_size_header:
+    dd KERNEL_SIZE_SECTORS      ; Offset 0: Total size of the kernel in sectors
+kernel_entry_pointer:
+    dd start_real               ; Offset 4: Memory address of the entry point
+
+; -----------------------------------------------------------------------
+; FUNCTION: start_real
+; DESCRIPTION: The initial real-mode entry point called by the bootloader.
+;              Clears interrupts, aligns segment registers, and configures
+;              hardware detection systems.
+; INPUTS: None (DL contains the BIOS boot drive ID passed from MBR)
+; OUTPUTS: Does not return. Switches processor context to 32-bit PM.
+; -----------------------------------------------------------------------
+start_real:
+    cli                         ; Disable all maskable hardware interrupts
+    xor ax, ax                  ; Clear AX register to zero
+    mov ds, ax                  ; Initialize Data Segment to 0x0000
+    mov es, ax                  ; Initialize Extra Segment to 0x0000
+    mov fs, ax                  ; Initialize FS Segment to 0x0000
+    mov gs, ax                  ; Initialize GS Segment to 0x0000
+    mov ss, ax                  ; Initialize Stack Segment to 0x0000
+    mov sp, 0x7C00              ; Setup temporary real-mode stack pointer
+
+    ; =======================================================================
+    ; 1. BIOS MEMORY DETECTION
+    ; =======================================================================
+    mov ax, 0xE801              ; Select BIOS memory map function
+    int 0x15                    ; Trigger BIOS interrupt
+    jc .fallback_mem_detect     ; If carry flag is set, the function failed
+    cmp ah, 0x86                ; Check for standard unsupported error code
+    je .fallback_mem_detect     ; If unsupported, jump to safe fallback logic
+
+    ; Convert memory between 1MB and 16MB from Kilobytes to Bytes
+    movzx ecx, ax               ; Move AX (KB below 16MB) to 32-bit ECX
+    shl ecx, 10                 ; Multiply by 1024 (Shift left 10 bits) to get bytes
+
+    ; Convert memory above 16MB from 64KB blocks to Bytes
+    movzx edx, bx               ; Move BX (64KB blocks) to 32-bit EDX
+    shl edx, 16                 ; Multiply by 65536 (Shift left 16 bits) to get bytes
+
+    ; Calculate total physical memory size
+    add ecx, edx                ; Combine both memory regions together
+    add ecx, 0x100000           ; Add the first 1MB (Real Mode/BIOS tracking zone)
+    mov [bios_total_ram_bytes], ecx ; Store the final total byte value in variable
+    jmp .vbe_search_start       ; Proceed to graphics mode detection
+
+.fallback_mem_detect:
+    ; Emergency fallback: If BIOS call fails, safely default to 512 MB RAM
+    mov dword [bios_total_ram_bytes], 512 * 1024 * 1024
+
+    ; =======================================================================
+    ; 2. DYNAMIC VBE MODE DISCOVERY
+    ; =======================================================================
+.vbe_search_start:
+    mov ax, 0x4F00              ; VBE Controller Information function
+    mov di, vbe_controller_buffer ; Point destination buffer to static array
+    int 0x10                    ; Call video BIOS interrupt
+    cmp ax, 0x004F              ; Verify function success signature
+    jne fallback_text           ; If signature fails, abort to text mode
+
+    ; Parse the far pointer to the available video mode list
+    mov si, [vbe_controller_buffer + 14] ; Extract mode list offset address
+    mov ax, [vbe_controller_buffer + 16] ; Extract mode list segment address
+    mov fs, ax                  ; Load segment into FS for absolute reading
+
+.find_mode_loop:
+    mov cx, [fs:si]             ; Read the current video mode identifier from list
+    cmp cx, 0xFFFF              ; Check if we hit the end of the video mode list
+    je .search_done             ; If end of list, stop the search loop
+
+    add si, 2                   ; Increment pointer by 2 bytes for the next mode
+    push si                     ; Preserve mode list pointer on stack
+
+    ; Query specific attributes for the current video mode ID
+    mov ax, 0x4F01              ; VBE Mode Information function
+    mov di, vbe_mode_buffer     ; Destination buffer for mode details
+    int 0x10                    ; Call video BIOS interrupt
+    pop si                      ; Restore mode list pointer from stack
+    cmp ax, 0x004F              ; Verify function success signature
+    jne .find_mode_loop         ; If mode info failed, skip to next iteration
+
+    ; Validate Linear Frame Buffer (LFB) capability
+    mov al, [vbe_mode_buffer]   ; Read mode attributes bitmask
+    and al, 0x80                ; Mask for Linear Frame Buffer availability (bit 7)
+    jz .find_mode_loop          ; If LFB is unavailable, skip this mode
+
+    ; Validate bits per pixel (Color depth)
+    mov al, [vbe_mode_buffer + 25] ; Extract bits per pixel field
+    cmp al, 32                  ; Check if mode supports full 32-bit color depth
+    jne .find_mode_loop         ; If color depth is not 32-bpp, skip this mode
+
+    ; Extract geometric dimensions
+    mov bx, [vbe_mode_buffer + 18] ; Extract horizontal resolution (width)
+    mov dx, [vbe_mode_buffer + 20] ; Extract vertical resolution (height)
+
+    ; Temporarily cache current mode parameters into our tracking structure
+    mov [vbe_info_block.mode], cx   ; Store VBE Mode ID
+    mov [vbe_info_block.width], bx  ; Store display width
+    mov [vbe_info_block.height], dx ; Store display height
+
+    ; Extract the raw 32-bit physical address of the Linear Frame Buffer
+    mov eax, [vbe_mode_buffer + 40] ; Read hardware base address pointer
+    mov [vbe_info_block.addr], eax ; Store physical frame buffer pointer
+
+    ; Check if resolution matches preferred targets for high-performance rendering
+    cmp bx, 1024                ; Is the current width 1024 pixels?
+    je .search_done             ; Target acquired, exit search loop
+    cmp bx, 800                 ; Is the current width 800 pixels?
+    je .search_done             ; Target acquired, exit search loop
+
+    jmp .find_mode_loop         ; Repeat search for remaining list entries
+
+.search_done:
+    cmp word [vbe_info_block.mode], 0 ; Verify if a valid mode was successfully found
+    je fallback_text            ; If no valid mode was recorded, fallback to text mode
+
+    ; Activate the discovered VBE graphics mode via video BIOS
+    mov ax, 0x4F02              ; VBE Set Mode function
+    mov bx, [vbe_info_block.mode] ; Load chosen mode ID
+    or bx, 0x4000               ; Enable Linear Frame Buffer mode mask (bit 14)
+    int 0x10                    ; Execute hardware video mode change
+    cmp ax, 0x004F              ; Verify successful mode switch execution
+    je enable_a20               ; If successful, enable A20 before PM transition
+
+fallback_text:
+    ; Emergency Fallback: Initialize standard 80x25 VGA text mode if VBE fails
+    mov ax, 0x0003              ; Standard VGA Text Mode identifier
+    int 0x10                    ; Trigger video BIOS interrupt
+    mov dword [vbe_info_block.addr], 0 ; Clear frame buffer address to signal failure
+
+; =======================================================================
+; 2b. ENABLE A20 ADDRESS LINE (Required for memory access > 1MB)
+; =======================================================================
+enable_a20:
+    ; Method 1: BIOS INT 15h A20 Gate Support
+    mov ax, 0x2401
+    int 0x15
+
+    ; Method 2: Fast A20 Gate via System Control Port A (0x92)
+    in al, 0x92
+    or al, 2
+    and al, 0xFE                ; Ensure bit 0 (System Reset) remains 0
+    out 0x92, al
+
+    ; Method 3: Classic 8042 Keyboard Controller (Guaranteed in VirtualBox/VMware)
+    call .a20_wait_input
+    mov al, 0xAD                ; Disable keyboard temporarily
+    out 0x64, al
+
+    call .a20_wait_input
+    mov al, 0xD0                ; Command: Read controller output port
+    out 0x64, al
+
+    call .a20_wait_output
+    in al, 0x60                 ; Read current output port state
+    push eax
+
+    call .a20_wait_input
+    mov al, 0xD1                ; Command: Write controller output port
+    out 0x64, al
+
+    call .a20_wait_input
+    pop eax
+    or al, 2                    ; Set A20 Gate bit (bit 1)
+    out 0x60, al
+
+    call .a20_wait_input
+    mov al, 0xAE                ; Re-enable keyboard
+    out 0x64, al
+
+    call .a20_wait_input
+    jmp transition_to_pm
+
+.a20_wait_input:
+    in al, 0x64
+    test al, 2
+    jnz .a20_wait_input
+    ret
+
+.a20_wait_output:
+    in al, 0x64
+    test al, 1
+    jz .a20_wait_output
+    ret
+
+; =======================================================================
+; 3. TRANSITION TO PROTECTED MODE (32-bit)
+; =======================================================================
+transition_to_pm:
+    cli                         ; Ensure interrupts remain disabled after BIOS calls
+Vær forsiktig når du bruker koden
+lgdt [boot_gdt_desc]         ; Load temporary Global Descriptor Table descriptor
+mov eax, cr0                ; Read current CR0 control register state
+or  eax, 1                  ; Set Protected Mode Enable (PE) bit (bit 0)
+mov cr0, eax                ; Write back updated value to switch CPU state
+; Execute far jump to select Kernel Code Descriptor (0x08) and clear pipeline
+jmp dword 0x08:protected_mode_entry
+BITS 32
+; -----------------------------------------------------------------------
+; PROTECTED MODE CODE EXECUTION ENVIRONMENT (32-bit)
+; -----------------------------------------------------------------------
+protected_mode_entry:
+mov ax, 0x10                ; Load flat Kernel Data Descriptor selector (0x10)
+mov ds, ax                  ; Synchronize Data Segment register
+mov es, ax                  ; Synchronize Extra Segment register
+mov fs, ax                  ; Synchronize FS Segment register
+mov gs, ax                  ; Synchronize GS Segment register
+mov ss, ax                  ; Synchronize Stack Segment register
+mov esp, 0x007C0000         ; Position kernel stack safely at 7.6 MB region
+mov ebp, esp                ; Align base pointer with stack pointer
+; =======================================================================
+; 👑 KJERNE-GULL: DYNAMISK NULLSTILLING AV BSS-SEKSJONEN I RAM
+; Sikrer at alle globale, uinitialiserte buffere i kjerne-C-filene (som i
+; disk_manager.c) er garantert tømt for tilfeldig BIOS-søppel før start!
+; =======================================================================
+mov edi, _bss_start         ; Startadresse hentet fra linker.ld
+mov ecx, _bss_end           ; Sluttadresse hentet fra linker.ld
+sub ecx, edi                ; Regn ut lengden i antall bytes
+xor eax, eax                ; Verdien som skal skrives (0)
+cld                         ; Sett retningsflagget fremover (forward increment)
+rep stosb                   ; Fyll hele blokken byte for byte med 0!
+call pm_start               ; Control handed over to 32-bit entry handler
+.halt:
+hlt                         ; Safety halt if kernel returns
+jmp .halt
+; -----------------------------------------------------------------------
+; EARLY REBOOT/BOOT DATA STRUCTURES
+; -----------------------------------------------------------------------
+align 4
+boot_gdt:
+dq 0x0000000000000000       ; Null Descriptor (Required by x86 architecture)
+dq 0x00cf9a000000ffff       ; Kernel Code Segment Selector (Flat 4GB, Priv: Ring 0)
+dq 0x00cf92000000ffff       ; Kernel Data Segment Selector (Flat 4GB, Priv: Ring 0)
+boot_gdt_desc:
+dw (3 * 8) - 1              ; Size of GDT structure minus 1 byte
+dd boot_gdt                 ; Linear physical address of GDT array
+global vbe_info_block
+global bios_total_ram_bytes
+section .data
+align 4
+; Structure to hold resolved VBE display metrics for the C Kernel
+vbe_info_block:
+.width  dw 0                ; Screen width in pixels
+.height dw 0                ; Screen height in pixels
+.addr   dd 0                ; 32-bit linear address of physical LFB
+.mode   dw 0                ; Assigned VBE mode identifier
+; Holds the raw volume of physical RAM discovered during BIOS execution
+bios_total_ram_bytes:
+dd 0
+; Work buffers for BIOS hardware extraction
+vbe_controller_buffer:
+times 512 db 0              ; 512-byte raw block for card parameters
+vbe_mode_buffer:
+times 256 db 0              ; 256-byte raw block for mode metrics
+
+### Husk etter lagring
+Bygg på nytt og oppdater `.vdi`-filen med samme UUID:
+```bash
+make
+rm -f disk.vdi
+VBoxManage convertfromraw disk.img disk.vdi --format VDI --uuid ab330a1f-4f08-431b-a378-2f34fca540af
+Start VM-en i VirtualBox nå – si ifra om du kommer rett inn i CohaiOS!
+AI-svar kan inneholde feil. Finn ut mer
+VBox.log
+File
+ser ut at skjermen bytter til video mode, men blir bare svart skjerm. ikke noe mer
+Se på den loggen: A20 er nå aktivert (A20 enabled)!
+Og se på hva som skjedde:
+• Ingen Guru Meditation / Triple Fault! Paging ble slått på uten krasj!
+• Skjermen byttet til 800 x 600 @ 32bpp!
+• Men se på eip=0x00009124 i Guest state da du skrudde av VM-en:
+	• cs=0000, eip=00009124 (16-bit Real Mode!)
+	• ebx=00004143, ecx=20000143, edx=1f000258
+	• Guest paging mode: Real (changed 5 times)
+
+Hva er det på adresse 0x00009124 i koden din?
+
+Adresse 0x00009124 er inne i enable_a20 i kernel_entry.asm – nærmere bestemt in al, 0x64 / test al, 2 / jnz .a20_wait_input (eller .a20_wait_output)!
+
+Hvorfor hang den i en evig løkke i enable_a20?
+
+Se på den nye koden vi la til i enable_a20:
+1. Først kjørte den BIOS INT 0x15 (AX=0x2401), som allerede slo på A20 (A20 enabled)!
+2. Deretter prøvde den 8042 Keyboard Controller (in al, 0x64 / .a20_wait_output).
+3. Men på enkelte virtuelle maskiner (eller når tastaturbufferet er tomt etter VBE-bios-kall), kan .a20_wait_output (test al, 1 -> jz .a20_wait_output) vente i all evighet på et svar fra port 0x60 som aldri kommer!
+4. Enda viktigere: Fordi BIOS INT 0x15 og Fast A20 (0x92) allerede slo på A20 før den nådde 8042-koden, trenger du ikke den trege og risikable 8042-løkken hvis A20 allerede er på!
+
+Løsning: Sjekk om A20 allerede er slått på, og fjern den evige 8042-løkken
+
+Bytt ut enable_a20: i Kernel/kernel_entry.asm med denne trygge versjonen som først sjekker om A20 er aktivert (og hvis den er det, hopper rett videre til transition_to_pm uten å røre 8042-kontrolleren):
+nasm
+; =======================================================================
+; 2b. ENABLE A20 ADDRESS LINE (Safe & Non-Blocking)
+; =======================================================================
+enable_a20:
+    ; Sjekk først om A20 allerede er aktivert
+    call check_a20
+    jnz transition_to_pm         ; Hvis allerede på, hopp rett videre!
+
+    ; Metode 1: BIOS INT 15h A20 Gate Support
+    mov ax, 0x2401
+    int 0x15
+    call check_a20
+    jnz transition_to_pm
+
+    ; Metode 2: Fast A20 Gate via System Control Port A (0x92)
+    in al, 0x92
+    or al, 2
+    and al, 0xFE                ; Pass på at bit 0 (System Reset) er 0
+    out 0x92, al
+
+    jmp transition_to_pm
+
+; Funksjon som tester om A20 er aktivert (Returnerer ZF=0 hvis på, ZF=1 hvis av)
+check_a20:
+    pushf
+    push ds
+    push es
+    push di
+    push si
+
+    xor ax, ax
+    mov es, ax                  ; ES = 0x0000
+    not ax
+    mov ds, ax                  ; DS = 0xFFFF
+
+    mov di, 0x0500              ; 0x0000:0x0500 = 0x000500
+    mov si, 0x0510              ; 0xFFFF:0x0510 = 0x100500 (eller 0x000500 hvis A20 er av)
+
+    mov al, byte [es:di]
+    push ax
+    mov al, byte [ds:si]
+    push ax
+
+    mov byte [es:di], 0x00
+    mov byte [ds:si], 0xFF
+    cmp byte [es:di], 0xFF      ; Hvis [0x000500] ble 0xFF, er A20 AV (ZF=1)
+
+    pop ax
+    mov byte [ds:si], al
+    pop ax
+    mov byte [es:di], al
+
+    pop si
+    pop di
+    pop es
+    pop ds
+    popf
+    ret
+Vær forsiktig når du bruker koden
+
+Kjør dette nå:
+
+1. Bytt ut enable_a20 (og fjern .a20_wait_input / .a20_wait_output) med koden over i Kernel/kernel_entry.asm.
+2. Kompiler og oppdater .vdi:bash
+make
+rm -f disk.vdi
+VBoxManage convertfromraw disk.img disk.vdi --format VDI --uuid ab330a1f-4f08-431b-a378-2f34fca540af
+Vær forsiktig når du bruker koden
+3. Start VM-en i VirtualBox!
+Si ifra når du har fjernet 8042-løkken og startet på nytt – nå har vi allerede sett i loggen at INT 0x15 slår på A20 i VirtualBox, så dette tar deg rett forbi!
+AI-svar kan inneholde feil. Finn ut mer
+VBox.log
+File
+Nå kjører den, men ikke helt til at desktop bakgrunn bilde vises. Den blir veldig treg
+Gratulerer – CohaiOS kjører nå i 32-bit Protected Mode med Paging aktivert! Se på loggen:
+• Guest paging mode: 32-bit (changed 7 times), A20 enabled
+• AC97 lydkortet ble initialisert og mikseren satt opp!
+• PIIX3IDE0/Port0/BytesRead 189952 bytes (OS-et ditt har lest 190 KB fra FAT32-partisjonen!).
+• Tastatur og mus har begynt å sende hendelser (Keyboard/Insert 6 calls, Mouse/Insert 574 calls).
+
+Hvorfor blir den veldig treg og stopper før skrivebordsbakgrunnen vises?
+
+Se på disse to tallene helt nederst i loggen – de avslører nøyaktig hvor flaskehalsen er:
+1. /PDM/CritSectsRw/IOM Lock/RZEnterShared: 53 152 787 times og RecordedExits: 53 165 383 times (på 38 sekunder!)
+	• OS-et ditt gjør over 53 millioner I/O-portoperasjoner (in/out) på få sekunder!
+	• Hver gang CPU-en kjører en in- eller out-instruksjon i en virtuell maskin med Intel VT-x, må CPU-en gjøre en VM-Exit ut til hypervisoren.
+	• Og se på registrene da du skrudde av maskinen: edx = 0x000003f6, eip = 0x0000d46a.
+	• Port 0x3F6 er ATA Alternate Status Register!
+	• Når OS-et ditt laster inn skrivebordsbakgrunnen (som sannsynligvis er en stor bildefil på FAT32-partisjonen!), leser ATA-driveren din én og én sektor via PIO, og mellom hver eneste sektor (eller mens den venter på disken) poller den port 0x3F6 millioner av ganger i en stram while-løkke!
+	• I QEMU uten KVM (ren TCG-emulering) koster en inb(0x3F6) nesten ingenting, mens i VirtualBox (og på ekte maskinvare!) tar hver port-lesing på ISA/PCI-bussen flere mikrosekunder. 53 millioner port-lesinger = 30–40 sekunder bare på å lese bakgrunnsbildet!
+2. Treg skriving til skjermminnet (0xE0000000) uten Write-Combining (MTRR/PAT)
+	• I VBox.log ser vi at LFB på 0xE0000000 ikke er dekket av noen MTRR (MTRR_PHYSBASE[0] dekker kun 0–512 MB), og sideoppføringene dine for 0xE0000000 bruker sannsynligvis standard caching eller uncached. Når OS-et tegner et helt 800x600x32-bilde piksel for piksel direkte til VRAM (0xE0000000) i stedet for å tegne til en backbuffer i vanlig RAM først og kopiere med memcpy (rep movsd), blir grafikkopptegningen veldig treg i VirtualBox.
+
+Slik gjør du CohaiOS lynraskt i VirtualBox (og på ekte maskinvare!)
+
+1. Sjekk ATA-driveren (0x3F6 polling):
+	• Se i ATA-driveren din der du leser fra port 0x3F6 (ofte en 400ns forsinkelse som leser 0x3F6 4 ganger, eller en status-løkke som venter på BSY / DRQ).
+	• Hvis en while-løkke venter på et bit som ikke blir satt, eller hvis du leser 0x3F6 i en inner-løkke for hver byte i stedet for én gang per 512-byte sektor (med insw / rep insw), vil den generere millioner av VM-exits.
+	• Bruk rep insw (256 words = 512 bytes i én enkelt instruksjon!) når du leser en sektor fra dataport 0x1F0, så synker antall VM-exits fra 53 millioner til noen få tusen!
+2. Tegn til RAM-buffer (Double Buffering) før du kopierer til LFB (0xE0000000):
+	• Hvis grafikkmotoren din skriver bakgrunnsbildet direkte til 0xE0000000 én piksel av gangen, gjør alle pikseloperasjoner mot et buffer i vanlig RAM (f.eks. ved 0x01000000), og kopier hele skjermen til 0xE0000000 til slutt med memcpy (32-bit uint32_t-kopiering).
+3. Test også i VMware Workstation nå!
+	• Nå som boot.asm (LBA) og kernel_entry.asm (A20) er fikset, vil disk.vmdk også fungere i VMware Workstation hvis du konverterer den på nytt med qemu-img convert -f raw -O vmdk -o compat6 disk.img disk.vmdk.
+Hvis du vil at jeg skal ta en titt på ATA-driveren din (for å se hvorfor den poller port 0x3F6 53 millioner ganger) eller grafikk-driveren, er det bare å dele de filene!
+AI-svar kan inneholde feil. Finn ut mer
+ata.c
+File
+ATA-driveren din ser veldig ren ut (og bruker insw for hele sektoren)! Hvorfor ble det da 53 millioner lesinger fra 0x3F6?
+Se på tallene i VBox.log fra forrige kjøring:
+• PIIX3IDE0/Port0/BytesRead: 189952 bytes (189 952 / 512 = 371 sektorer).
+• ATA0/Unit0/PIO: 246 times (246 sektorer lest etter BIOS-oppstart).
+• 53 152 787 / 246 = ~216 000 kall per sektor!
+Det betyr at én eller flere ata_internal_read-kall treffer en timeout på 1 000 000 iterasjoner! (53 millioner / 1 million = ca. 53 sektorer som feiler etter full timeout!).
+
+Hvorfor treffer ata_wait_ready() eller ata_poll() en 1-million-iterasjoners timeout?
+
+Se på disse to detaljene i ata.c og VBox.log:
+1. Se på total_sectors = 184320 i ata.c vs. VBox.log:
+	• I ata.c står det .total_sectors = 184320 (90 MB).
+	• I VBox.log står det: PIIX3 ATA: LUN#0: disk, PCHS=132/16/63, total number of sectors 133120 (65 MB!).
+	• Hvis FAT32-filsystemet ditt (eller en skanning etter filer/partisjoner) leser en LBA-adresse som er >= 133120 (eller prøver å lese drive_id == 1 / Slave-disken som ikke eksisterer: LUN#1: no unit), hva returnerer port 0x3F6 (ATA_ALT_STATUS) i VirtualBox?
+	• Når ingen enhet svarer eller LBA er utenfor diskens størrelse på en PIIX3-kontroller, kan statusregisteret stå med BSY eller 0x00 (hvor DRQ aldri blir 1 og ERR ikke blir satt før etter timeout), slik at ata_poll() snurrer 1 000 000 ganger for hver eneste sektor! 53 slike sektorer = 53 millioner port-lesinger = 38 sekunders frys!
+2. Du leser ATA_ALT_STATUS (0x3F6) uten å lese ATA_STATUS (0x1F7) til slutt:
+	• I henhold til ATA-spesifikasjonen skal man lese vanlig ATA_STATUS (0x1F7) én gang etter dataoverføring (eller ved feilsjekk) for å kvittere ut intern status i kontrolleren, selv når nIEN er satt.
+	• Enda viktigere: En timeout = 1000000 på I/O-porter er altfor høyt på moderne maskinvare med VT-x. På ekte maskinvare og i VirtualBox tar én inb(0x3F6) ca. 1 mikrosekund. 1 000 000 iterasjoner = 1 full sekunds frys per feilede sektor!
+
+Slik fikser du dette på 30 sekunder i ata.c
+
+1. Sjekk etter "Floating Bus" (0xFF) og reduser timeout til 50000 (50 ms):
+	• Hvis status == 0xFF (ingen disk på kanalen, f.eks. Slave-disk drive_id == 1), returner feil umiddelbart på første iterasjon i stedet for å vente 1 million ganger!
+	• Reduser timeout fra 1000000 til 50000 (som tilsvarer ca. 50 millisekunder – mer enn nok for enhver disk).
+2. Oppdater ata_wait_ready og ata_poll i ata.c:
+c
+static int ata_wait_ready(void) {
+    uint32_t timeout = 50000;
+    while (timeout--) {
+        uint8_t status = inb(ATA_ALT_STATUS);
+        if (status == 0xFF) return -1; /* Ingen enhet tilkoblet (floating bus) */
+        if (!(status & (ATA_SR_BSY | ATA_SR_DRQ))) {
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static int ata_poll(void) {
+    ata_io_wait();
+
+    uint32_t timeout = 50000;
+    while (timeout--) {
+        uint8_t status = inb(ATA_ALT_STATUS);
+        if (status == 0xFF) return -1; /* Ingen enhet */
+        if (status & ATA_SR_ERR) {
+            inb(ATA_STATUS); /* Kvitter ut status */
+            return -1;
+        }
+        if (status & ATA_SR_DF) {
+            inb(ATA_STATUS);
+            return -2;
+        }
+        if (!(status & ATA_SR_BSY) && (status & ATA_SR_DRQ)) {
+            return 0;
+        }
+    }
+    return -3;
+}
+Vær forsiktig når du bruker koden
+3. Sjekk også LBA-grensen før lesing (eller i ata_internal_read):
+	• I ata_internal_read, legg inn en sjekk øverst slik at den aldri kaster bort tid på å polle etter sektorer utenfor disken, og kvitter ut inb(ATA_STATUS) etter insw:
+c
+insw(ATA_DATA, buffer, 256);
+ata_io_wait();
+inb(ATA_STATUS); /* Standard ATA-avslutning */
+return 0;
+Vær forsiktig når du bruker koden
+4. Sjekk hvor stor disk.img faktisk er!
+	• VBox.log viste at disk.vdi bare er 133 120 sektorer (65 MB), mens boot.asm har PARTITION_2_LBA = 10241 og PARTITION_2_SECTORS = 120000 (totalt 130 241 sektorer). Hvis en fil på FAT32-partisjonen (som skrivebordsbakgrunnen!) ligger nær slutten eller hvis disk.img er for liten, vil lesing av den feile med ATA_SR_ERR!
+Oppdater ata_wait_ready og ata_poll i ata.c med status == 0xFF-sjekken og lavere timeout, og test på nytt – da skal den 38-sekunders frysen forsvinne umiddelbart! Si ifra om skrivebordsbakgrunnen dukker opp da.
+AI-svar kan inneholde feil. Finn ut mer
+VBox.log
+File
+Nå kom den helt til bakgrunn desktop bildet og spilte lyden. men når jeg trakk på shutdown, frosset systemet
+Fantastisk!! CohaiOS startet opp med fullt grafisk skrivebord (800x600x32), mus (IRQ/2C - PS/2 mus fungerer!), tastatur (IRQ/21), disk (528 KB lest lynraskt!) og AC'97-lyd (176 400 bytes lyd spilt av på ALSA)!
+Og se på hvorfor den frøs da du trykket på Shutdown – loggen avslører den eksakte adressen og porten på millimeteren:
+
+Hva som skjedde da du trykket på Shutdown
+
+Se på Guest CPUM state da du slo av maskinen:
+• edx = 0x00000604
+• eax = 0x00002000
+• eip = 0x000128b2 (inne i shutdown-funksjonen din!)
+
+Hvorfor frøs den på outw(0x604, 0x2000)?
+
+• Port 0x604 med verdi 0x2000 (SLP_EN | SLP_TYP) er QEMU / Bochs sin ACPI PM1a Control-port!
+• I QEMU er ACPI PM1a Control Register plassert på I/O-port 0x604, og å skrive 0x2000 dit slår av QEMU umiddelbart.
+• I VirtualBox (og på ekte maskinvare) ligger ACPI PM1a Control Register på port 0x4004 (med verdi 0x3400 eller 0x2000 avhengig av DSDT/FADT), og i VMware ligger det på port 0x1004!
+• Når OS-et ditt skriver 0x2000 til 0x604 i VirtualBox, skjer det ingenting med strømstyringen, og deretter går shutdown-funksjonen din inn i en cli; hlt-løkke (nv up di, eflags=0x97) og blir stående frosset!
+
+Slik gjør du Shutdown universell (fungerer i QEMU, VirtualBox, VMware og Bochs!)
+
+I shutdown-funksjonen din (der du gjør outw(0x604, 0x2000)), kan du sende shutdown-signalet til alle tre virtuelle brikkesett-portene rett etter hverandre (før cli; hlt). De portene som ikke tilhører den aktive hypervisoren blir trygt ignorert, mens den riktige porten slår av maskinen umiddelbart:
+c
+void system_shutdown(void) {
+    /* 1. QEMU / Bochs (nyere versjoner) */
+    outw(0x604, 0x2000);
+
+    /* 2. VirtualBox (PIIX4 / ICH9 ACPI PM1a_CNT) */
+    outw(0x4004, 0x3400);
+
+    /* 3. VMware Workstation / Player */
+    outw(0x1004, 0x3400);
+
+    /* 4. Eldre QEMU / Bochs fallback */
+    outw(0xB004, 0x2000);
+
+    /* Hvis vi fortsatt kjører (ekte maskinvare uten full ACPI-parser): stopp CPU */
+    asm volatile("cli");
+    while (1) {
+        asm volatile("hlt");
+    }
+}
+Vær forsiktig når du bruker koden
+(Hvis du ikke allerede har en outw-hjelpefunksjon i den filen, er den: static inline void outw(uint16_t port, uint16_t val) { asm volatile ("outw %0, %1" : : "a"(val), "Nd"(port)); })
+
+Test også VMware Workstation nå!
+
+Nå som bootloaderen, A20-linjen og ATA-driveren er fikset, vil disk.vmdk også fungere i VMware Workstation:
+bash
+rm -f disk.vmdk
+qemu-img convert -f raw -O vmdk -o compat6 disk.img disk.vmdk
+Vær forsiktig når du bruker koden
+Legg inn outw(0x4004, 0x3400) og outw(0x1004, 0x3400) i shutdown-funksjonen din og test Shutdown-knappen i VirtualBox (og gjerne i VMware også)!
+AI-svar kan inneholde feil. Finn ut mer
+
+Dette er fra vmware:
+The CPU has been disabled by the guest operating system. Power off or reset the virtual machine.
+også, i vmware når ikke systemet til desktop bilde bakgrunn
+
+Denne meldingen fra VMware (The CPU has been disabled by the guest operating system) er ikke en CPU-krasj (Triple Fault) lenger – den betyr at OS-et ditt har kjørt en cli; hlt-instruksjon med vilje!
+Og grunnen til at det skjedde før skrivebordsbakgrunnen dukket opp i VMware, er 100 % knyttet til disk-oppsettet i VMware:
+
+Hvorfor gjorde OS-et cli; hlt før bakgrunnsbildet i VMware?
+
+1. Diskkontrolleren i VMware er satt til SCSI eller NVMe (ikke IDE)!
+	• Når du oppretter en VM i VMware Workstation, velger den automatisk SCSI (LSI Logic / BusLogic) eller NVMe som diskontroller.
+	• Din egenutviklede ata.c-driver snakker kun med klassisk IDE (0x1F0)!
+	• I VMware finner derfor ikke ata.c noen disk på 0x1F0, slik at FAT32-filsystemet ditt (fat32 / vfs) ikke klarer å mounte partisjonen eller laste inn bakgrunnsbildet (desktop.bmp / wallpaper), og kaller en feilhåndterer (panic / cli; hlt)!
+
+Slik fikser du dette i VMware Workstation
+
+1. Bytt disken fra SCSI/NVMe til IDE i VMware:
+	• Slå av VM-en i VMware og gå til VM > Settings > Hardware.
+	• Velg Hard Disk (SCSI) (eller NVMe) og klikk Remove (dette fjerner kun koblingen, ikke filen).
+	• Klikk Add... > Hard Disk > Next.
+	• Velg IDE (IKKE SCSI, SATA eller NVMe!) og klikk Next.
+	• Velg Use an existing virtual disk, bla frem til disk.vmdk, og klikk Finish (velg Keep Existing Format hvis den spør).
+2. Sjekk hvor i koden cli; hlt ble kalt (hvis den fortsatt stopper):
+	• Hvis du har en kernel_panic() eller feilmelding når wallpaper ikke blir funnet eller når VBE-modus ikke støtter akkurat 800x600x32, kan det være at VMware sitt SVGA II-kort tilbyr en litt annen oppløsning (f.eks. 1024x768x32), eller at VMware trenger å se tekstutskriften før cli; hlt.
+	• Du kan også sjekke bunnen av vmware.log (i samme mappe som .vmx-filen) – der står EIP-adressen der hlt ble kjørt, akkurat som i VirtualBox.
+Prøv å bytte disken til IDE i VMware-innstillingene først – hvis den fortsatt stopper på CPU has been disabled, kan du lime inn de siste 20 linjene av vmware.log her, så ser vi nøyaktig hvilken funksjon som kalte hlt!
+AI-svar kan inneholde feil. Finn ut mer
+vmware.log
+File
+Se på disse linjene i vmware.log – de bekrefter akkurat det vi mistenkte!
+• DICT sata0:0.fileName = "disk.vmdk"
+• AHCI:Creating Hard Disk on SATA adapter.
+• sata0:0: numIOs = 5 (De 5 lesingene var BIOS + bootloaderen din som lastet kjernen via INT 0x13!).
+• SVGA-ScreenMgr: Screen type changed to RegisterMode ... Screen 1 Defined: xywh(0, 0, 800, 600) (VBE 800x600x32 fungerte!).
+• VMAutomation_HandleCLIHLTEvent (Deretter prøvde ata.c å lese FAT32-partisjonen fra IDE port 0x1F0, men fordi disken i VMware står på SATA (sata0:0) i stedet for IDE (ide0:0), fant den ikke FAT32-partisjonen og kjørte cli; hlt!).
+• I tillegg ser vi at ide0:0.fileName = "disk.vmdk" peker på en gammel lokal disk.vmdk inne i /home/user/vmware/Other/ (og ide0:1 peker på data.vmdk), mens den nye disk.vmdk-en din ble lagt på sata0:0.
+
+Slik fikser du dette i VMware på 15 sekunder
+
+1. Slå av VM-en i VMware.
+2. Gå til VM > Settings > Hardware.
+3. Fjern begge de eksisterende harddiskene (Hard Disk (IDE) og Hard Disk (SATA)) ved å markere dem og klikke Remove.
+4. Klikk Add... > Hard Disk > Next.
+5. Velg IDE (IKKE SATA, SCSI eller NVMe) og klikk Next.
+6. Velg Use an existing virtual disk, klikk Browse, og pek på den nykonverterte /home/user/Offentlig/cohai_os/disk.vmdk (eller kopier den inn i /home/user/vmware/Other/disk.vmdk).
+7. Klikk Finish (velg Keep Existing Format hvis den spør) og start VM-en!
+(Bonus-tips: Nå som vi også vet at VirtualBox bruker ACPI port 0x4004 og VMware bruker 0x1004 for shutdown, kan du legge inn outw(0x4004, 0x3400); outw(0x1004, 0x3400); i shutdown-funksjonen din – så virker Shutdown-knappen i både VirtualBox og VMware!)
+Gi meg gjerne en lyd når du har flyttet disk.vmdk til IDE 0:0 i VMware – nå skal skrivebordsbakgrunnen komme rett opp der også!

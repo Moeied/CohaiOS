@@ -1,0 +1,14 @@
+# 🔌 Kernel/IO/ - Lavnivå Maskinvare- og Driverlag (Lag 0)
+
+Dette subsystemet har det eksklusive ansvaret for å kommunisere direkte med maskinvaren via I/O-porter (`inb`/`outb`) og avbruddsrutiner (ISR).
+
+## 🚨 Arkitektoniske Prinsipper
+* **0% GUI-Logikk:** Ingen av modulene i denne mappen har kjennskap til piksler, vinduer, farger eller skrivebordet.
+* **Rå Dataprodusenter:** Driverne her tar i mot rå avbrudd (tastatur-skankoder, mus-pakkebytes, ATA-sektorer) og lagrer eller videresender dem som rene datastrømmer.
+* **Isolasjon:** Ved å isolere maskinvarekontakten her, kan vi porte CohaiOS til ny maskinvare (f.eks. ARM eller USB-tastaturer) ved kun å modifisere filer i denne mappen.
+
+## 🛠️ Moduler
+* `keyboard_manager.c` - PS/2-tastaturoversetter som tolker skankoder til ASCII.
+* `mouse_driver.c` - PS/2-musedriver som dekoder 3-bytes datapakker for koordinat-differensialer.
+* `ata.c` - Diskdriver for IDE/ATA-kontrolleren (Master/Slave).
+

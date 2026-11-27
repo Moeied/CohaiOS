@@ -1,0 +1,21 @@
+CohaiOS/
+├── Include/                <-- Alle globale headerfiler (-IInclude)
+│   ├── display_manager.h
+│   ├── draw.h
+│   ├── keyboard_manager.h
+│   ├── mouse_driver.h
+│   ├── input_manager.h
+│   └── video_driver.h
+├── Kernel/
+│   ├── IO/                 <-- Det rene maskinvare/driver-laget
+│   │   ├── ata.c
+│   │   ├── keyboard_manager.c  <-- Flyttet hit! Ren I/O.
+│   │   └── mouse_driver.c      <-- Flyttet hit! Ren I/O.
+│   └── Graphics/           <-- Det rene visuelle laget
+│       ├── video_driver.c
+│       ├── display_manager.c
+│       ├── draw.c
+│       ├── input_manager.c     <-- Fungerer som broen over til IO/
+│       ├── StatusPanel.c
+│       ├── window.c
+│       └── window_manager.c
