@@ -139,6 +139,10 @@ void window_manager_lukk_vindu_ved_peker(Window* win_ptr) {
             }
             win_ptr->children_head = NULL;
 
+            if (win_ptr->canvas_buf != NULL) {
+                memory_manager_free(win_ptr->canvas_buf);
+                win_ptr->canvas_buf = NULL;
+            }
             if (win_ptr->tittel != NULL) memory_manager_free((void*)win_ptr->tittel);
             memory_manager_free(win_ptr);
             memory_manager_free(gjeldende);

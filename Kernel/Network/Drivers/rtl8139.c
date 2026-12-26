@@ -57,9 +57,9 @@ extern uint64_t vmm_alloker_sammenhengende_sider(uint64_t antall_sider);
 #define RTL_RCR_AB          (1U << 3) /* Accept Broadcast */
 #define RTL_RCR_WRAP        (1U << 7) /* Wrap around (ingen ekstra buffer-kopiering ved wrap) */
 
-/* Rx ringbuffer: 8192 bytes + 16 header + 1500 wrap-margin -> 3 sider (12 KB) */
-#define RTL_RX_RING_SIZE    8192U
-#define RTL_RX_ALLOC_PAGES  3U
+/* Rx ringbuffer: 65536 bytes (maks RTL8139 RBLEN=11) + 16 header + 1500 wrap-margin -> 17 sider */
+#define RTL_RX_RING_SIZE    65536U
+#define RTL_RX_ALLOC_PAGES  17U
 
 /* 4 Tx-buffere á 1 side (4 KB hver, maks Ethernet-ramme er 1518 bytes) */
 #define RTL_TX_SLOTS        4U
@@ -220,16 +220,13 @@ void init_rtl8139_network_driver(void) {
     rtl_irq_line = (uint8_t)(irq_reg & 0xFFU);
     if (rtl_io_base == 0) return;
 
-    uint64_t k_cr3 = 0;
-    asm volatile("mov %%cr3, %0" : "=r"(k_cr3));
+    extern uint64_t pmm_alloc_contiguous_pages(uint64_t antall_sider);
 
-    /* Alloker sammenhengende Rx-ringbuffer og hent ekte fysisk DMA-adresse */
-    uint64_t rx_v = vmm_alloker_sammenhengende_sider(RTL_RX_ALLOC_PAGES);
-    if (rx_v == 0) return;
-    uint64_t rx_phys64 = vmm_virtuell_til_fysisk(k_cr3, rx_v);
+    /* Alloker fysisk sammenhengende Rx-ringbuffer for Bus-Master DMA */
+    uint64_t rx_phys64 = pmm_alloc_contiguous_pages(RTL_RX_ALLOC_PAGES);
     if (rx_phys64 == 0 || rx_phys64 > 0xFFFFFFFFULL) return;
     rtl_rx_phys   = (uint32_t)rx_phys64;
-    rtl_rx_buf    = (uint8_t*)(uintptr_t)rx_v;
+    rtl_rx_buf    = (uint8_t*)(uintptr_t)rx_phys64;
     rtl_rx_offset = 0;
     for (uint32_t i = 0; i < RTL_RX_ALLOC_PAGES * 4096U; i++) {
         *(rtl_rx_buf + i) = 0;
@@ -258,7 +255,7 @@ void init_rtl8139_network_driver(void) {
 
     /* Sett Rx ringbuffer-adresse og konfigurer mottak + WRAP */
     outl(rtl_io_base + RTL_REG_RBSTART, rtl_rx_phys);
-    outl(rtl_io_base + RTL_REG_RCR, RTL_RCR_APM | RTL_RCR_AM | RTL_RCR_AB | RTL_RCR_WRAP);
+    outl(rtl_io_base + RTL_REG_RCR, RTL_RCR_APM | RTL_RCR_AM | RTL_RCR_AB | RTL_RCR_WRAP | (3U << 11));
     outl(rtl_io_base + RTL_REG_TCR, 0x03000000U); /* Standard Interframe Gap */
 
     /* Aktiver mottak og sending */

@@ -65,6 +65,11 @@ Window* default_window_init(Window* win, uint32_t x_pos, uint32_t y_pos, uint32_
     win->menu_bar   = NULL;
     win->tool_bar   = NULL;
     win->status_bar = NULL;
+    win->canvas_buf = NULL;
+    win->canvas_x   = 0;
+    win->canvas_y   = 0;
+    win->canvas_w   = 0;
+    win->canvas_h   = 0;
     win->owner_pid  = 0;
     win->on_bar_event = NULL;
 
@@ -282,6 +287,23 @@ void default_window_draw(Window* win) {
             if (sub_win->draw != NULL) sub_win->draw(sub_win);
         }
         current_child = current_child->next;
+    }
+
+    if (self->canvas_buf != NULL && self->canvas_w > 0U && self->canvas_h > 0U) {
+        uint32_t cx = self->x + self->canvas_x;
+        uint32_t cy = self->y + self->canvas_y;
+        uint32_t max_x = self->x + self->width;
+        uint32_t max_y = self->y + client_bot;
+        for (uint32_t row = 0U; row < self->canvas_h; row++) {
+            uint32_t py = cy + row;
+            if (py < self->y + client_top || py >= max_y) continue;
+            const uint32_t* src_row = self->canvas_buf + (row * self->canvas_w);
+            for (uint32_t col = 0U; col < self->canvas_w; col++) {
+                uint32_t px = cx + col;
+                if (px >= max_x) break;
+                sys_draw_pixel(px, py, *(src_row + col));
+            }
+        }
     }
 
     draw_window_menubar_dropdown(self);

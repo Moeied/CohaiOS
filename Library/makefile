@@ -11,7 +11,7 @@ CFLAGS = -m64 -ffreestanding -O2 -Wall -Wextra -fPIE -fno-stack-protector -mno-s
 
 LIBC_OBJS = libc/ctype.o libc/string.o libc/stdlib.o libc/stdio.o
 
-all: crt0.o libc.a libcohai_core.a libgfx.a libio.a libtext.a libwin.a libwidget.a libmalloc.a libunet.a libufs.a libumedia.a
+all: crt0.o libc.a libcohai_core.a libgfx.a libio.a libtext.a libwin.a libwidget.a libmalloc.a libunet.a libufs.a libumedia.a libdl.a
 
 crt0.o: libc/crt0.S
 	$(CC) $(CFLAGS) libc/crt0.S -o crt0.o
@@ -90,6 +90,12 @@ libumedia.a: user_media.o
 
 user_media.o: user_media.c
 	$(CC) $(CFLAGS) user_media.c -o user_media.o
+
+libdl.a: libdl.o
+	$(AR) rcs libdl.a libdl.o
+
+libdl.o: libdl.c
+	$(CC) $(CFLAGS) libdl.c -o libdl.o
 
 clean:
 	rm -f *.o *.a libc/*.o

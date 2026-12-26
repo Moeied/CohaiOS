@@ -130,6 +130,23 @@ bool audio_play_pcm(const uint8_t* pcm_data,
     return true;
 }
 
+bool audio_stream_pcm(const uint8_t* pcm_data,
+                      uint32_t size,
+                      uint32_t sample_rate,
+                      uint16_t channels,
+                      uint16_t bits_per_sample) {
+    if (!active_audio_driver || !pcm_data || size == 0 || sample_rate == 0) return false;
+    if (active_audio_driver->stream_pcm) {
+        active_audio_driver->stream_pcm(pcm_data, size, sample_rate, channels, bits_per_sample);
+        return true;
+    }
+    if (active_audio_driver->play_pcm) {
+        active_audio_driver->play_pcm(pcm_data, size, sample_rate, channels, bits_per_sample);
+        return true;
+    }
+    return false;
+}
+
 bool audio_play_buffer(const uint8_t* file_data, uint32_t file_size) {
     if (!active_audio_driver || !file_data || file_size == 0) return false;
 

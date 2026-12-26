@@ -75,4 +75,8 @@ void     widget_user_get_client_bounds(uint32_t* out_top, uint32_t* out_bottom);
 int widget_user_show_filedialog(const char* tittel, const char* start_dir, const char* default_filename, bool is_save);
 int widget_user_filedialog_get_path(char* out_path, uint32_t max_len);
 
+void widget_user_password_dialog(const char* tittel, const char* melding);
+
+void widget_user_set_cursor(uint32_t cursor_type);
+void widget_user_set_custom_cursor(uint32_t w, uint32_t h, const uint32_t* argb_pixels);
 #endif

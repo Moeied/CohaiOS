@@ -271,9 +271,109 @@ static bool ac97_is_playing(void) {
     return ac97_playing;
 }
 
+static void ac97_stream_pcm(const uint8_t* pcm_data,
+                            uint32_t size,
+                            uint32_t sample_rate,
+                            uint16_t channels,
+                            uint16_t bits_per_sample) {
+    if (ac97_nabm_base == 0 || !ac97_bdl || !pcm_data || size == 0) return;
+
+    uint16_t ch   = (channels == 1U) ? 1U : 2U;
+    uint16_t bits = (bits_per_sample == 8U) ? 8U : 16U;
+    uint32_t in_frame_bytes = (uint32_t)ch * ((bits == 8U) ? 1U : 2U);
+    uint32_t total_frames   = size / in_frame_bytes;
+    if (total_frames == 0U) return;
+
+    uint64_t eflags = 0;
+    asm volatile ("pushfq; popq %0; cli" : "=r"(eflags) :: "memory");
+
+    if (!ac97_playing) {
+        outb(ac97_nabm_base + AC97_NABM_PO_CR, 0x00);
+        outb(ac97_nabm_base + AC97_NABM_PO_CR, AC97_CR_RR);
+        uint32_t tmo = 100000U;
+        while ((inb(ac97_nabm_base + AC97_NABM_PO_CR) & AC97_CR_RR) != 0 && tmo--) {}
+        outb(ac97_nabm_base + AC97_NABM_PO_CR, 0x00);
+        outw(ac97_nabm_base + AC97_NABM_PO_SR, AC97_SR_BCIS | AC97_SR_LVBCI | AC97_SR_FIFOE);
+        outl(ac97_nabm_base + AC97_NABM_GLOB_STA, (1U << 6));
+
+        if (stream_buf) {
+            vmm_frigjor_sammenhengende_sider((uint64_t)(uintptr_t)stream_buf, (uint64_t)stream_pages);
+            stream_buf   = NULL;
+            stream_pages = 0;
+        }
+        stream_total = 0;
+        stream_pos   = 0;
+
+        next_bdl_idx = (uint8_t)(inb(ac97_nabm_base + AC97_NABM_PO_CIV) & 0x1FU);
+        if (ac97_vra_avail && sample_rate > 0) {
+            outw(ac97_nam_base + AC97_NAM_FRONT_DAC_RATE, (uint16_t)sample_rate);
+        }
+        outl(ac97_nabm_base + AC97_NABM_PO_BDBAR, ac97_bdl_phys);
+    }
+
+    uint32_t frame_pos = 0U;
+    uint32_t queued_any = 0U;
+    uint8_t  last_queued_idx = next_bdl_idx;
+
+    while (frame_pos < total_frames) {
+        uint8_t civ = (uint8_t)(inb(ac97_nabm_base + AC97_NABM_PO_CIV) & 0x1FU);
+        uint8_t next_after = (uint8_t)((next_bdl_idx + 1U) % AC97_BDL_ENTRIES);
+        if (ac97_playing && next_after == civ) break;
+
+        uint32_t max_out_frames = AC97_BUF_BYTES / 4U;
+        uint32_t take_frames = total_frames - frame_pos;
+        if (take_frames > max_out_frames) take_frames = max_out_frames;
+
+        uint8_t  idx = next_bdl_idx;
+        int16_t* dst16 = (int16_t*)(void*)(*(ac97_buffers + idx));
+
+        for (uint32_t f = 0U; f < take_frames; f++) {
+            const uint8_t* src = pcm_data + ((frame_pos + f) * in_frame_bytes);
+            int16_t l = 0, r = 0;
+            if (bits == 8U) {
+                l = (int16_t)(((int32_t)(*(src + 0)) - 128) << 8);
+                r = (ch == 2U) ? (int16_t)(((int32_t)(*(src + 1)) - 128) << 8) : l;
+            } else {
+                l = (int16_t)((uint16_t)(*(src + 0)) | ((uint16_t)(*(src + 1)) << 8));
+                r = (ch == 2U) ? (int16_t)((uint16_t)(*(src + 2)) | ((uint16_t)(*(src + 3)) << 8)) : l;
+            }
+            dst16[(f * 2U) + 0U] = l;
+            dst16[(f * 2U) + 1U] = r;
+        }
+
+        uint32_t out_bytes = take_frames * 4U;
+        ac97_bdl_entry_t* ent = ac97_bdl + idx;
+        ent->phys_addr    = *(ac97_buf_phys + idx);
+        ent->sample_count = (uint16_t)(out_bytes / 2U);
+        ent->flags        = 0x8000U;
+
+        last_queued_idx = idx;
+        next_bdl_idx    = next_after;
+        frame_pos      += take_frames;
+        queued_any++;
+    }
+
+    if (queued_any > 0U) {
+        outb(ac97_nabm_base + AC97_NABM_PO_LVI, last_queued_idx);
+        uint16_t sr = inw(ac97_nabm_base + AC97_NABM_PO_SR);
+        if (!ac97_playing) {
+            ac97_playing = true;
+            outw(ac97_nabm_base + AC97_NABM_PO_SR, AC97_SR_BCIS | AC97_SR_LVBCI | AC97_SR_FIFOE);
+            outb(ac97_nabm_base + AC97_NABM_PO_CR, AC97_CR_RPBM | AC97_CR_IOCE);
+        } else if ((sr & 0x0003U) != 0U) {
+            /* Maskinvaren stanset på forrige LVI — start strømmen umiddelbart igjen */
+            outw(ac97_nabm_base + AC97_NABM_PO_SR, AC97_SR_BCIS | AC97_SR_LVBCI | AC97_SR_FIFOE);
+            outb(ac97_nabm_base + AC97_NABM_PO_CR, AC97_CR_RPBM | AC97_CR_IOCE);
+        }
+    }
+
+    asm volatile ("pushq %0; popfq" :: "r"(eflags) : "memory", "cc");
+}
+
 static const audio_driver_t ac97_driver = {
     .name       = "Intel AC'97 PCI Audio",
     .play_pcm   = ac97_play_pcm,
+    .stream_pcm = ac97_stream_pcm,
     .stop       = ac97_stop,
     .set_volume = ac97_set_volume,
     .is_playing = ac97_is_playing

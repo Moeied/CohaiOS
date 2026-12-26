@@ -1,5 +1,22 @@
+# Kompilerte objektfiler, binærfiler og biblioteker
 *.o
+*.a
+*.bin
+*.elf
+*.ELF
+*.so
+*.sys
+
+# Store diskbilder og VM-filer (genereres av makefile)
 *.img
 *.vdi
-*.AVI
-*.mp4
+*.iso
+*.qcow2
+
+# Sikkerhetskopier og midlertidige arkiver
+backup/
+*.tar.gz
+*.zip
+*.bak
+*~
+.DS_Store

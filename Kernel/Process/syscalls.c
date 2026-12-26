@@ -113,9 +113,15 @@ void syscall_handler(thread_context_t *context) {
     }
     if (syscall_num == 16) { /* SYS_USER_MALLOC */
         if (box != NULL && context->rbx > 0 && context->rcx >= 600 && context->rcx <= 4000) {
-            void* mem = memory_manager_allocate(context->rbx);
+            extern uint64_t vmm_alloker_bruker_heap_blokk(uint64_t adresserom_cr3, uint64_t bytes);
+            uint64_t aktiv_cr3 = 0ULL;
+            asm volatile("mov %%cr3, %0" : "=r"(aktiv_cr3));
+            uint64_t mem_vaddr = vmm_alloker_bruker_heap_blokk(aktiv_cr3, context->rbx);
+            if (mem_vaddr == 0ULL) {
+                mem_vaddr = (uint64_t)(uintptr_t)memory_manager_allocate(context->rbx);
+            }
             volatile uint64_t* slot = (volatile uint64_t*)((uint8_t*)box + context->rcx);
-            *slot = (uint64_t)(uintptr_t)mem;
+            *slot = mem_vaddr;
         }
         return;
     }
@@ -123,7 +129,18 @@ void syscall_handler(thread_context_t *context) {
         if (box != NULL && context->rcx >= 600 && context->rcx <= 4000) {
             volatile uint64_t* slot = (volatile uint64_t*)((uint8_t*)box + context->rcx);
             void* ptr = (void*)(uintptr_t)(*slot);
-            if (ptr != NULL) memory_manager_free(ptr);
+            if (ptr != NULL) {
+                extern void vmm_frigjor_bruker_heap_blokk(uint64_t adresserom_cr3, uint64_t vaddr);
+                extern uint64_t vmm_hent_user_base_vaddr(void);
+                uint64_t ptr_vaddr = (uint64_t)(uintptr_t)ptr;
+                uint64_t aktiv_cr3 = 0ULL;
+                asm volatile("mov %%cr3, %0" : "=r"(aktiv_cr3));
+                if (ptr_vaddr >= vmm_hent_user_base_vaddr()) {
+                    vmm_frigjor_bruker_heap_blokk(aktiv_cr3, ptr_vaddr);
+                } else {
+                    memory_manager_free(ptr);
+                }
+            }
         }
         return;
     }

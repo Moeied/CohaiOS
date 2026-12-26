@@ -45,6 +45,7 @@ typedef void (*DialogCallback)(uint32_t result, struct Window* dlg, void* user_d
 
 #ifdef __cplusplus
 extern "C" {
+struct Window* component_password_dialog_create(uint32_t owner_pid, const char* tittel, const char* melding);
 #endif
 
 /* ------------------------------------------------------------------
@@ -243,3 +244,4 @@ void component_tree_mouse_up(Widget* self, uint32_t mx, uint32_t my, uint32_t bu
 #endif
 
 #endif /* COMPONENT_H */
+struct Window* component_password_dialog_create(uint32_t owner_pid, const char* tittel, const char* melding);

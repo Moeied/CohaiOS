@@ -282,3 +282,19 @@ int widget_user_filedialog_get_path(char* out_path, uint32_t max_len) {
     );
     return (int)ret;
 }
+
+void widget_user_password_dialog(const char* tittel, const char* melding) {
+    sjekk_og_initialiser_bro();
+    asm volatile ("int $0x80" : : "a"(94),
+                  "b"((uint64_t)(uintptr_t)tittel),
+                  "c"((uint64_t)(uintptr_t)melding) : "memory");
+}
+
+
+void widget_user_set_cursor(uint32_t cursor_type) {
+    asm volatile("int $0x80" : : "a"(95ULL), "b"((uint64_t)cursor_type) : "memory");
+}
+
+void widget_user_set_custom_cursor(uint32_t w, uint32_t h, const uint32_t* argb_pixels) {
+    asm volatile("int $0x80" : : "a"(96ULL), "b"((uint64_t)w), "c"((uint64_t)h), "d"((uint64_t)(uintptr_t)argb_pixels) : "memory");
+}

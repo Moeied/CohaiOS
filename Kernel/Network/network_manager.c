@@ -13,6 +13,7 @@
 
 extern void*             lib_loader_hent_bibliotek(const char* bib_navn, uint32_t api_struct_size);
 extern volatile uint64_t system_ticks;
+static uint64_t nm_get_ticks(void) { return system_ticks; }
 
 static const network_driver_t* active_nic = NULL;
 static const libnet_api_t*     net_api    = NULL;
@@ -22,7 +23,7 @@ static uint32_t tx_count = 0;
 static uint32_t rx_count = 0;
 
 /* Enkel ringkø for innkommende pakker fra IRQ-kontekst */
-#define RX_QUEUE_SLOTS 16
+#define RX_QUEUE_SLOTS 64
 #define RX_MAX_FRAME   1536
 
 /* Dynamisk lenket 4 KiB-chunk-kjede (0 store sammenhengende kjerneallokeringer) */
@@ -428,6 +429,7 @@ int32_t network_http_fetch_dynamic(const char* url) {
     }
 
     /* 3b. Utfør TLS handshake hvis HTTPS */
+    int32_t tls_read_err = 0;
     if (is_https) {
         libtls_config_t tcfg;
         tcfg.alloc    = memory_manager_allocate;
@@ -435,7 +437,7 @@ int32_t network_http_fetch_dynamic(const char* url) {
         tcfg.tcp_send = net_api->tcp_send_data;
         tcfg.tcp_recv = net_api->tcp_read_data;
         tcfg.net_poll     = network_manager_poll;
-        tcfg.get_ticks    = NULL;
+        tcfg.get_ticks    = nm_get_ticks;
         tcfg.tcp_state    = net_api->tcp_get_state;
         tcfg.entropy_seed = (uint32_t)system_ticks;
 
@@ -456,7 +458,7 @@ int32_t network_http_fetch_dynamic(const char* url) {
     uint32_t pos = 0;
     const char* s1 = "GET ";
     const char* s2 = " HTTP/1.1\r\nHost: ";
-    const char* s3 = "\r\nUser-Agent: Mozilla/5.0 (CohaiOS) Vev/2.0\r\nAccept: text/html,*/*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n";
+    const char* s3 = "\r\nUser-Agent: CohaiOS-Vev/1.0\r\nAccept: text/html,*/*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n";
 
     for (int i = 0; s1[i] && pos + 1 < sizeof(req); i++) req[pos++] = s1[i];
     for (int i = 0; path[i] && pos + 1 < sizeof(req); i++) req[pos++] = path[i];
@@ -475,11 +477,29 @@ int32_t network_http_fetch_dynamic(const char* url) {
             return -40;
         }
 
-        while (true) {
+        uint64_t r_start      = system_ticks;
+        uint64_t last_rx_tick = system_ticks;
+
+        while (total_rx < (2048U * 1024U) && (system_ticks - r_start) < 800ULL) {
+            network_manager_poll();
             int32_t n = tls_api->read(io_scratch, sizeof(io_scratch));
-            if (n <= 0) break;
-            if (!net_staged_append(io_scratch, (uint32_t)n)) break;
-            total_rx += (uint32_t)n;
+            if (n < 0) { tls_read_err = n; break; }
+            if (n > 0) {
+                if (!net_staged_append(io_scratch, (uint32_t)n)) break;
+                total_rx += (uint32_t)n;
+                last_rx_tick = system_ticks;
+                continue;
+            }
+            if (net_api->tcp_get_state() == 0) {
+                int32_t tail = tls_api->read(io_scratch, sizeof(io_scratch));
+                if (tail > 0) {
+                    net_staged_append(io_scratch, (uint32_t)tail);
+                    total_rx += (uint32_t)tail;
+                }
+                break;
+            }
+            if (total_rx > 0 && (system_ticks - last_rx_tick) > 150ULL) break;
+            asm volatile ("hlt");
         }
 
         tls_api->close();
@@ -515,6 +535,7 @@ int32_t network_http_fetch_dynamic(const char* url) {
 
     if (total_rx == 0U) {
         network_http_clear_staged();
+        if (is_https && tls_read_err < 0) return tls_read_err;
         return is_https ? -41 : -42;
     }
     return (int32_t)total_rx;

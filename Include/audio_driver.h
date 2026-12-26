@@ -14,6 +14,12 @@ typedef struct {
                      uint16_t channels,
                      uint16_t bits_per_sample);
 
+    void (*stream_pcm)(const uint8_t* pcm_data,
+                       uint32_t size,
+                       uint32_t sample_rate,
+                       uint16_t channels,
+                       uint16_t bits_per_sample);
+
     void (*stop)(void);
     void (*set_volume)(uint8_t left, uint8_t right);
     bool (*is_playing)(void);

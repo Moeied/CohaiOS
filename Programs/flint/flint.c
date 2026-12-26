@@ -95,7 +95,7 @@ static bool is_system_protected_path(const char* path) {
 
     const char* prefixes[7 + 1] = {
         "/LIBSYS", "/CONFIG", "/PROGRAMS", "/INCLUDE",
-        "/LIB", "/SOUNDS", "/ICONS", "/BOOT"
+        "/LIB", "/ICONS", "/BOOT", "/SYSTEM"
     };
     for (uint32_t p = 0; p < 8U; p++) {
         const char* pfx = prefixes[p];
@@ -227,6 +227,8 @@ static void flint_apply_layout(uint32_t win_w, uint32_t win_h) {
 }
 
 static void flint_stop_active_video(void) {
+    window_user_blit_canvas(0U, 0U, 0U, 0U, NULL);
+    io_refresh_screen();
     if (active_video_handle >= 0) {
         umedia_close(active_video_handle);
         active_video_handle = -1;
@@ -401,27 +403,32 @@ uint32_t avail_h = cur_win_h - panel_top_y - 10U;
 uint32_t list_h  = (avail_h * 56U) / 100U;
 uint32_t w = active_video_info.width;
 uint32_t h = active_video_info.height;
-uint32_t max_w = (cur_win_w > right_x + 24U) ? (cur_win_w - right_x - 24U) : 140U;
-uint32_t max_h = (avail_h > list_h + 46U) ? (avail_h - list_h - 46U) : 60U;
-if (w > max_w) w = max_w;
-if (h > max_h) h = max_h;
-uint32_t start_x = FLINT_WIN_X + right_x + 10U;
-uint32_t start_y = FLINT_WIN_Y + panel_top_y + list_h + 38U;
-for (uint32_t y = 0; y < h; y++) {
-uint32_t row_off = y * active_video_info.width;
-for (uint32_t x = 0; x < w; x++) {
-draw_pixel(start_x + x, start_y + y, video_frame_buf[row_off + x]);
-}
-}
+uint32_t rel_x = right_x + 10U;
+uint32_t rel_y = panel_top_y + list_h + 34U;
+window_user_blit_canvas(rel_x, rel_y, w, h, video_frame_buf);
 io_refresh_screen();
-} else if (res == 0) {
+
+uint32_t fps = (active_video_info.fps > 0U && active_video_info.fps <= 60U) ? active_video_info.fps : 15U;
+uint64_t wait_cycles = (1000000ULL / (uint64_t)fps);
+uint32_t lo1, hi1, lo2, hi2;
+asm volatile("rdtsc" : "=a"(lo1), "=d"(hi1));
+uint64_t start_tsc = ((uint64_t)hi1 << 32) | lo1;
+while (1) {
+asm volatile("rdtsc" : "=a"(lo2), "=d"(hi2));
+uint64_t now_tsc = ((uint64_t)hi2 << 32) | lo2;
+if (now_tsc - start_tsc >= wait_cycles) break;
+asm volatile("pause");
+}
+} else {
 flint_stop_active_video();
-widget_textbox_print("\n[VIDEO FERDIG]\n");
+flint_show_status();
+widget_textbox_print("[VIDEO FERDIG]\n");
 io_refresh_screen();
 }
 }
 static void flint_open_file(const char* full_path) {
 if (!full_path) return;
+flint_stop_active_video();
 if (ends_with_ci(full_path, ".WAV") || ends_with_ci(full_path, ".MP3")) {
 flint_stop_active_video();
 umedia_stop_audio();
@@ -558,20 +565,35 @@ uint32_t ev_widget_id = 0;
 uint32_t ev_type = widget_user_poll_event(&ev_widget_id);
 if (ev_type == WIDGET_EVENT_MENU_CLICK) {
 flint_handle_menu_action(ev_widget_id);
+} else if (ev_type == WIDGET_EVENT_MSGBOX_RESULT && pending_sudo_prompt) {
+pending_sudo_prompt = false;
+if (ev_widget_id == 1U) {
+char pw_in[64];
+*pw_in = '\0';
+widget_user_filedialog_get_path(pw_in, sizeof(pw_in));
+if (sys_sudo_elevate(pw_in)) {
+flint_execute_delete();
+} else {
+*(pending_delete_path + 0) = '\0';
+widget_user_dialog_custom("Autentisering feilet",
+"Feil sudo-passord! Systemfilen ble ikke slettet.",
+2, "OK", 0x00C62828, NULL, 0, NULL, 0);
+}
+} else {
+*(pending_delete_path + 0) = '\0';
+flint_show_status();
+}
 } else if (ev_type == WIDGET_EVENT_MSGBOX_RESULT && pending_delete_confirm) {
 pending_delete_confirm = false;
 if (ev_widget_id == 1U) {
 bool needs_sudo = is_system_protected_path(pending_delete_path);
 if (needs_sudo && !sys_is_root()) {
 pending_sudo_prompt = true;
-sudo_pw_len = 0;
-*sudo_pw_buf = '\0';
-widget_textbox_clear();
-widget_textbox_print("SYSTEMFIL KREVER SUDO-RETTIGHETER!\n");
-widget_textbox_print("Fil: ");
-widget_textbox_print(pending_delete_path);
-widget_textbox_print("\nSkriv sudo-passord + Enter (ESC for avbryt):\n> ");
-io_refresh_screen();
+char pmsg[127 + 1];
+*pmsg = '\0';
+str_append(pmsg, "Systemfil: ", sizeof(pmsg));
+str_append(pmsg, pending_delete_path, sizeof(pmsg));
+widget_user_password_dialog("Sudo-passord kreves", pmsg);
 } else {
 flint_execute_delete();
 }
@@ -619,6 +641,8 @@ char full_path[MAX_PATH_LEN];
 int kind = widget_user_tree_get_selected(list_widget_id, raw_path, MAX_PATH_LEN);
 if (kind >= 0) {
 flint_resolve_list_item_path(raw_path, full_path);
+selected_item_kind = kind;
+str_copy(selected_file_path, full_path, MAX_PATH_LEN);
 if (kind == 1 && ev_type == WIDGET_EVENT_TREE_ACTIVATE) {
 flint_stop_active_video();
 flint_open_folder_in_list(full_path);

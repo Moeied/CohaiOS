@@ -59,10 +59,12 @@ start_real:
     add ecx, edx
     add ecx, 0x100000           ; Legg til første 1MB
     mov [bios_total_ram_bytes], ecx
+    mov dword [bios_total_ram_bytes + 4], 0
     jmp .vbe_search_start
 
 .fallback_mem_detect:
     mov dword [bios_total_ram_bytes], 512 * 1024 * 1024
+    mov dword [bios_total_ram_bytes + 4], 0
 
     ; ===================================================================
     ; 2. DYNAMIC VBE MODE DISCOVERY
@@ -207,7 +209,7 @@ protected_mode_entry:
     mov fs, ax
     mov gs, ax
     mov ss, ax
-    mov esp, 0x007C0000
+    mov esp, 0x7C00
     mov ebp, esp
 
     ; ===================================================================
@@ -284,7 +286,7 @@ long_mode_entry:
     mov gs, ax
     mov ss, ax
 
-    mov rsp, 0x007C0000         ; 64-bits stakkpeker
+    mov rsp, kernel_stack_top   ; 64-bits stakkpeker i .bss (dekket av _kernel_end)
     mov rbp, rsp
 
     call pm_start               ; Hopp til 64-bits C-broen i pm_start.asm
@@ -322,8 +324,9 @@ vbe_info_block:
 .addr   dd 0
 .mode   dw 0
 
+align 8
 bios_total_ram_bytes:
-    dd 0
+    dq 0
 
 vbe_controller_buffer:
     times 512 db 0
@@ -342,3 +345,8 @@ boot_pdpt:
     resb 4096
 boot_pd:
     resb 4096 * 4               ; 4 stk Page Directories = 4 GiB
+
+align 16
+kernel_stack_bottom:
+    resb 65536                  ; 64 KiB kjerne-stakk i .bss (automatisk inkludert i _kernel_end)
+kernel_stack_top:

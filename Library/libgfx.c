@@ -53,3 +53,14 @@ void draw_rgba_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t str
     boot_api_bridge->gfx.color = stride;
     asm volatile ("int $0x80" : : "a"(92ULL), "b"((uint64_t)(uintptr_t)buf) : "memory");
 }
+
+void window_user_blit_canvas(uint32_t rel_x, uint32_t rel_y, uint32_t w, uint32_t h, const uint32_t* pixels) {
+    sjekk_og_initialiser_bro();
+    if (!boot_api_bridge) return;
+
+    boot_api_bridge->gfx.x    = rel_x;
+    boot_api_bridge->gfx.y    = rel_y;
+    boot_api_bridge->gfx.size = w;
+    boot_api_bridge->gfx.y2   = h;
+    asm volatile ("int $0x80" : : "a"(93ULL), "b"((uint64_t)(uintptr_t)pixels) : "memory");
+}

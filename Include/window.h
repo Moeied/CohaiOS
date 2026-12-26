@@ -103,6 +103,13 @@ struct Window {
     WindowMenuBar*   menu_bar;
     WindowToolBar*   tool_bar;
     WindowStatusBar* status_bar;
+
+    /* Valgfritt offscreen-canvas (NULL hvis vinduet ikke trenger det) */
+    uint32_t*        canvas_buf;
+    uint32_t         canvas_x;
+    uint32_t         canvas_y;
+    uint32_t         canvas_w;
+    uint32_t         canvas_h;
     uint32_t         owner_pid;
     void (*on_bar_event)(Window* win, uint32_t event_type, uint32_t item_id);
 

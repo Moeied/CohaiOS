@@ -48,10 +48,6 @@ static void emit_styled_char(char c) {
     widget_textbox_put_char(c);
 }
 
-static void emit_styled_str(const char* s) {
-    if (!s) return;
-    widget_textbox_print(s);
-}
 
 static void emit_style_tag(char code, uint8_t param) {
     widget_textbox_put_char(VEV_ESC_STYLE);

@@ -144,7 +144,6 @@ void window_manager_cycle_windows(void) {
 
     /* Finn aktivt vindu eller forste programvindu (ikke desktop) */
     ProgramLink* curr = vindus_liste_hode;
-    ProgramLink* active_node = NULL;
     ProgramLink* first_app = NULL;
     ProgramLink* next_app = NULL;
     bool passed_active = false;
@@ -154,8 +153,7 @@ void window_manager_cycle_windows(void) {
             if (!first_app) first_app = curr;
             if (passed_active && !next_app) next_app = curr;
             if (curr->win == aktivt_vindu) {
-                active_node = curr;
-                passed_active = true;
+                    passed_active = true;
             }
         }
         curr = curr->next;

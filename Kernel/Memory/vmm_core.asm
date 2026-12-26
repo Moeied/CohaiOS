@@ -8,6 +8,7 @@ BITS 64
 
 global init_paging_hardware
 global asm_vmm_map_page_til_kart
+extern vmm_sikre_sti_for_asm
 global asm_current_user_directory
 
 section .data
@@ -31,6 +32,17 @@ init_paging_hardware:
 ; ABI: RDI = virt, RSI = phys_with_flags, RDX = pml4_phys
 ; -----------------------------------------------------------------------
 asm_vmm_map_page_til_kart:
+    push rdi
+    push rsi
+    push rdx
+    mov rsi, rdx                        ; 2. arg til C: pml4_phys (1. arg RDI er allerede virt)
+    sub rsp, 8
+    call vmm_sikre_sti_for_asm
+    add rsp, 8
+    pop rdx
+    pop rsi
+    pop rdi
+
     ; Maske for 52-bit fysisk sideadresse (fjerner flagg og NX-bit 63)
     mov r8, 0x000FFFFFFFFFF000
 

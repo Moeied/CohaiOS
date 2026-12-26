@@ -14,6 +14,12 @@ bool audio_play_pcm(const uint8_t* pcm_data,
                     uint16_t channels,
                     uint16_t bits_per_sample);
 
+bool audio_stream_pcm(const uint8_t* pcm_data,
+                      uint32_t size,
+                      uint32_t sample_rate,
+                      uint16_t channels,
+                      uint16_t bits_per_sample);
+
 /* Dekoder og spiller av lydfil (f.eks. WAV) fra minnebuffer eller disk via LIBAUDIO.ELF */
 bool audio_play_buffer(const uint8_t* file_data, uint32_t file_size);
 bool audio_play_file(const char* filepath);

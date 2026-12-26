@@ -180,6 +180,7 @@ void vev_html_reset(void) {
 static void html_emit_char(char c) {
     if (!g_doc_buf || g_doc_cap == 0U) return;
 
+    if (g_doc_len >= 65536U) return;
     if ((g_doc_len + 4U) >= g_doc_cap) {
         uint32_t new_cap = g_doc_cap * 2U;
         char* next_buf = (char*)malloc(new_cap);
@@ -314,7 +315,8 @@ void vev_html_parse(const char* html, uint32_t byte_len, const char* base_url, u
         return;
     }
 
-    const char* p = html;
+    const char* p   = html;
+    const char* end = html + byte_len;
     bool in_script      = false;
     bool in_style       = false;
     bool in_svg         = false;
@@ -325,7 +327,7 @@ void vev_html_parse(const char* html, uint32_t byte_len, const char* base_url, u
     uint32_t title_pos      = 0U;
     uint32_t link_label_pos = 0U;
 
-    while (*p != '\0') {
+    while (p < end && *p != '\0' && g_doc_len < 65536U) {
         if (*p == '<' && html_tag_matches(p + 1, "body")) {
             in_script = false;
             in_style  = false;

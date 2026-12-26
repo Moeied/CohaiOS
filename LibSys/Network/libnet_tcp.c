@@ -16,7 +16,7 @@
 #define TCP_STATE_ESTABLISHED   2
 #define TCP_STATE_FIN_WAIT      3
 
-#define TCP_RX_BUF_SIZE         65536U
+#define TCP_RX_BUF_SIZE         131072U
 #define TCP_WINDOW_SIZE         32768U
 #define TCP_INITIAL_SEQ         0x10203040U
 #define TCP_SEQ_STEP            0x1000U
@@ -41,8 +41,9 @@ static uint32_t     tcp_seq         = TCP_INITIAL_SEQ;
 static uint32_t     tcp_ack         = 0;
 
 static uint8_t*     tcp_rx_buf      = NULL;
-static uint32_t     tcp_rx_len      = 0;
-static uint32_t     tcp_rx_read_pos = 0;
+static uint32_t     tcp_rx_head     = 0;
+static uint32_t     tcp_rx_tail     = 0;
+static uint32_t     tcp_rx_count    = 0;
 
 static uint16_t tcp_checksum(uint32_t src_ip, uint32_t dst_ip, const uint8_t* tcp_seg, uint16_t tcp_len) {
     uint32_t sum = 0;
@@ -68,7 +69,9 @@ static uint16_t tcp_checksum(uint32_t src_ip, uint32_t dst_ip, const uint8_t* tc
 static bool tcp_send_segment(uint8_t flags, const uint8_t* data, uint16_t data_len) {
     if (!net_cfg.alloc || !net_cfg.free) return false;
 
-    uint16_t total = (uint16_t)(sizeof(tcp_hdr_t) + data_len);
+    uint16_t opt_len = (flags & TCP_FLAG_SYN) ? 4U : 0U;
+    uint16_t hdr_len = (uint16_t)(sizeof(tcp_hdr_t) + opt_len);
+    uint16_t total   = (uint16_t)(hdr_len + data_len);
     uint8_t* seg = (uint8_t*)net_cfg.alloc(total);
     if (!seg) return false;
     net_memset(seg, 0, total);
@@ -78,13 +81,22 @@ static bool tcp_send_segment(uint8_t flags, const uint8_t* data, uint16_t data_l
     tcp->dst_port = htons(tcp_remote_p);
     tcp->seq_num  = htonl(tcp_seq);
     tcp->ack_num  = htonl(tcp_ack);
-    tcp->data_off = (uint8_t)((sizeof(tcp_hdr_t) / 4U) << 4);
+    tcp->data_off = (uint8_t)((hdr_len / 4U) << 4);
     tcp->flags    = flags;
-    tcp->window   = htons(TCP_WINDOW_SIZE);
+    uint32_t free_win = (TCP_RX_BUF_SIZE > tcp_rx_count) ? (TCP_RX_BUF_SIZE - tcp_rx_count) : 0U;
+    if (free_win > 4380U) free_win = 4380U;
+    tcp->window   = htons((uint16_t)free_win);
     tcp->checksum = 0;
 
+    if (flags & TCP_FLAG_SYN) {
+        seg[sizeof(tcp_hdr_t) + 0] = 2U;
+        seg[sizeof(tcp_hdr_t) + 1] = 4U;
+        seg[sizeof(tcp_hdr_t) + 2] = 0x05U;
+        seg[sizeof(tcp_hdr_t) + 3] = 0xB4U;
+    }
+
     if (data && data_len > 0) {
-        net_memcpy(seg + sizeof(tcp_hdr_t), data, data_len);
+        net_memcpy(seg + hdr_len, data, data_len);
     }
 
     tcp->checksum = tcp_checksum(ip_info.ip_addr, tcp_peer_ip, seg, total);
@@ -106,8 +118,9 @@ static bool net_tcp_connect_start(uint32_t dst_ip, uint16_t src_port, uint16_t d
         tcp_rx_buf = (uint8_t*)net_cfg.alloc(TCP_RX_BUF_SIZE);
         if (!tcp_rx_buf) return false;
     }
-    tcp_rx_len      = 0;
-    tcp_rx_read_pos = 0;
+    tcp_rx_head     = 0;
+    tcp_rx_tail     = 0;
+    tcp_rx_count    = 0;
     tcp_peer_ip     = dst_ip;
     tcp_local_p     = src_port;
     tcp_remote_p    = dst_port;
@@ -128,15 +141,13 @@ static bool net_tcp_send_data(const uint8_t* data, uint16_t len) {
 }
 
 static uint32_t net_tcp_read_data(uint8_t* out_buf, uint32_t max_len) {
-    if (!tcp_rx_buf || tcp_rx_read_pos >= tcp_rx_len || !out_buf || max_len == 0) return 0;
-    uint32_t avail   = tcp_rx_len - tcp_rx_read_pos;
-    uint32_t to_copy = (avail < max_len) ? avail : max_len;
-    net_memcpy(out_buf, tcp_rx_buf + tcp_rx_read_pos, to_copy);
-    tcp_rx_read_pos += to_copy;
-    if (tcp_rx_read_pos == tcp_rx_len) {
-        tcp_rx_len      = 0;
-        tcp_rx_read_pos = 0;
+    if (!tcp_rx_buf || tcp_rx_count == 0U || !out_buf || max_len == 0U) return 0;
+    uint32_t to_copy = (tcp_rx_count < max_len) ? tcp_rx_count : max_len;
+    for (uint32_t i = 0; i < to_copy; i++) {
+        out_buf[i] = tcp_rx_buf[tcp_rx_tail];
+        tcp_rx_tail = (tcp_rx_tail + 1U) % TCP_RX_BUF_SIZE;
     }
+    tcp_rx_count -= to_copy;
     return to_copy;
 }
 
@@ -176,16 +187,22 @@ static void tcp_handle_packet(uint32_t src_ip, const uint8_t* data, uint16_t len
     }
 
     if (tcp_state == TCP_STATE_ESTABLISHED || tcp_state == TCP_STATE_FIN_WAIT) {
-        if (payload_len > 0 && seg_seq == tcp_ack) {
-            if (tcp_rx_buf != NULL && (tcp_rx_len + payload_len) <= TCP_RX_BUF_SIZE) {
-                net_memcpy(tcp_rx_buf + tcp_rx_len, payload, payload_len);
-                tcp_rx_len += payload_len;
+        if (payload_len > 0) {
+            uint32_t free_space = TCP_RX_BUF_SIZE - tcp_rx_count;
+            if (seg_seq == tcp_ack && tcp_rx_buf != NULL && payload_len <= free_space) {
+                for (uint32_t i = 0; i < payload_len; i++) {
+                    tcp_rx_buf[tcp_rx_head] = payload[i];
+                    tcp_rx_head = (tcp_rx_head + 1U) % TCP_RX_BUF_SIZE;
+                }
+                tcp_rx_count += payload_len;
+                tcp_ack += payload_len;
+                tcp_send_segment(TCP_FLAG_ACK, NULL, 0);
+            } else {
+                tcp_send_segment(TCP_FLAG_ACK, NULL, 0);
             }
-            tcp_ack += payload_len;
-            tcp_send_segment(TCP_FLAG_ACK, NULL, 0);
         }
 
-        if (flags & TCP_FLAG_FIN) {
+        if ((flags & TCP_FLAG_FIN) && seg_seq == tcp_ack) {
             tcp_ack += 1U;
             tcp_send_segment(TCP_FLAG_ACK, NULL, 0);
             tcp_state = TCP_STATE_CLOSED;

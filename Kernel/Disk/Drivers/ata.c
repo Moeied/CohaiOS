@@ -27,19 +27,26 @@ static inline void outsw(uint16_t port, const void *addr, uint32_t count) { asm 
 
 static inline void ata_io_wait(void) {
     inb(ATA_ALT_STATUS);
-    inb(ATA_ALT_STATUS);
-    inb(ATA_ALT_STATUS);
-    inb(ATA_ALT_STATUS);
 }
 
 static int ata_wait_ready(void) {
-    uint32_t timeout = 50000;
+    uint32_t timeout = 500000U;
     while (timeout--) {
         uint8_t status = inb(ATA_ALT_STATUS);
         if (status == 0xFF) return -1; /* Ingen enhet tilkoblet (floating bus) */
-            if (!(status & (ATA_SR_BSY | ATA_SR_DRQ))) {
-                return 0;
+        if (!(status & ATA_SR_BSY)) {
+            if (status & ATA_SR_DRQ) {
+                /* Tøm eventuell uavhentet sektor fra kontrolleren slik at disken aldri låser seg */
+                for (int w = 0; w < 256; w++) {
+                    uint16_t dummy;
+                    asm volatile ("inw %1, %0" : "=a"(dummy) : "Nd"((uint16_t)ATA_DATA));
+                }
+                ata_io_wait();
+                inb(ATA_STATUS);
+                continue;
             }
+            return 0;
+        }
     }
     return -1;
 }
@@ -47,29 +54,36 @@ static int ata_wait_ready(void) {
 static int ata_poll(void) {
     ata_io_wait();
 
-    uint32_t timeout = 50000;
+    uint32_t timeout = 500000U;
     while (timeout--) {
         uint8_t status = inb(ATA_ALT_STATUS);
         if (status == 0xFF) return -1; /* Ingen enhet */
-            if (status & ATA_SR_ERR) {
-                inb(ATA_STATUS); /* Kvitter ut status */
-                return -1;
-            }
-            if (status & ATA_SR_DF) {
-                inb(ATA_STATUS);
-                return -2;
-            }
-            if (!(status & ATA_SR_BSY) && (status & ATA_SR_DRQ)) {
-                return 0;
-            }
+        if (status & ATA_SR_ERR) {
+            inb(ATA_STATUS); /* Kvitter ut status */
+            return -1;
+        }
+        if (status & ATA_SR_DF) {
+            inb(ATA_STATUS);
+            return -2;
+        }
+        if (!(status & ATA_SR_BSY) && (status & ATA_SR_DRQ)) {
+            return 0;
+        }
     }
     return -3;
 }
 
-/* Interne funksjoner i ATA-driveren – støtter dynamisk valg av master/slave */
+/* Interne funksjoner i ATA-driveren – IRQ-sikker og støtter dynamisk valg av master/slave */
 static int ata_internal_read(uint8_t drive_id, uint32_t lba, uint8_t *buffer) {
     if (!buffer) return -1;
-    if (ata_wait_ready() != 0) return -1;
+
+    uint64_t eflags = 0;
+    asm volatile ("pushfq; popq %0; cli" : "=r"(eflags) :: "memory");
+
+    if (ata_wait_ready() != 0) {
+        asm volatile ("pushq %0; popfq" :: "r"(eflags) : "memory", "cc");
+        return -1;
+    }
 
     uint8_t drive_select = (drive_id == 1) ? 0xF0 : 0xE0;
 
@@ -83,12 +97,15 @@ static int ata_internal_read(uint8_t drive_id, uint32_t lba, uint8_t *buffer) {
     outb(ATA_COMMAND,    0x20);
 
     if (ata_poll() != 0) {
+        asm volatile ("pushq %0; popfq" :: "r"(eflags) : "memory", "cc");
         return -1;
     }
 
     insw(ATA_DATA, buffer, 256);
     ata_io_wait();
     inb(ATA_STATUS); /* Standard ATA-avslutning */
+
+    asm volatile ("pushq %0; popfq" :: "r"(eflags) : "memory", "cc");
     return 0;
 }
 

@@ -202,6 +202,62 @@ bool syscall_handle_gui(uint32_t syscall_num, uint32_t aktiv_pid,
         case 3:
             if (box) draw_line((int32_t)box->gfx.x, (int32_t)box->gfx.y, (int32_t)box->gfx.size, (int32_t)box->gfx.y2, box->gfx.color);
             return true;
+        case 93: { /* SYS_WIN_BLIT_CANVAS: valgfritt offscreen-canvas per vindu (side-for-side trygg) */
+            if (!box || !aktivt_vindu) return true;
+            uint64_t user_vaddr = context->rbx;
+            uint32_t rel_x = box->gfx.x;
+            uint32_t rel_y = box->gfx.y;
+            uint32_t w     = box->gfx.size;
+            uint32_t h     = box->gfx.y2;
+
+            if (user_vaddr == 0ULL || w == 0U || h == 0U || w > 1024U || h > 768U) {
+                if (aktivt_vindu->canvas_buf != NULL) {
+                    memory_manager_free(aktivt_vindu->canvas_buf);
+                    aktivt_vindu->canvas_buf = NULL;
+                }
+                aktivt_vindu->canvas_w = 0U;
+                aktivt_vindu->canvas_h = 0U;
+                window_manager_needs_update = true;
+                return true;
+            }
+
+            uint32_t total_px = w * h;
+            if (aktivt_vindu->canvas_buf == NULL || aktivt_vindu->canvas_w != w || aktivt_vindu->canvas_h != h) {
+                if (aktivt_vindu->canvas_buf != NULL) {
+                    memory_manager_free(aktivt_vindu->canvas_buf);
+                    aktivt_vindu->canvas_buf = NULL;
+                }
+                aktivt_vindu->canvas_buf = (uint32_t*)memory_manager_allocate(total_px * 4U);
+                if (!aktivt_vindu->canvas_buf) {
+                    aktivt_vindu->canvas_w = 0U;
+                    aktivt_vindu->canvas_h = 0U;
+                    return true;
+                }
+                aktivt_vindu->canvas_w = w;
+                aktivt_vindu->canvas_h = h;
+            }
+
+            aktivt_vindu->canvas_x = rel_x;
+            aktivt_vindu->canvas_y = rel_y;
+
+            uint8_t* dst = (uint8_t*)aktivt_vindu->canvas_buf;
+            uint64_t total_bytes = (uint64_t)total_px * 4ULL;
+            uint64_t copied = 0ULL;
+            while (copied < total_bytes) {
+                uint64_t cur_vaddr = user_vaddr + copied;
+                const uint8_t* src_page = (const uint8_t*)vmm_oversett_bruker_peker(cur_vaddr);
+                if (!src_page) break;
+                uint64_t page_off = cur_vaddr & 0xFFFULL;
+                uint64_t chunk = 0x1000ULL - page_off;
+                if (chunk > (total_bytes - copied)) chunk = total_bytes - copied;
+                for (uint64_t b = 0ULL; b < chunk; b++) {
+                    dst[copied + b] = src_page[b];
+                }
+                copied += chunk;
+            }
+            window_manager_needs_update = true;
+            return true;
+        }
         case 5: { /* SYS_GFX_FLUSH */
             extern void vga_backbuffer_flush(void);
             vga_backbuffer_flush();
@@ -692,10 +748,32 @@ return true;
             context->rax = (mb_win != NULL) ? 1 : 0;
             return true;
         }
+        case 94: { /* SYS_WIDGET_PASSWORD_DIALOG */
+            const char* t = (const char*)vmm_oversett_bruker_peker(context->rbx);
+            const char* m = (const char*)vmm_oversett_bruker_peker(context->rcx);
+            Window* pw_win = component_password_dialog_create(aktiv_pid, t, m);
+            context->rax = (pw_win != NULL) ? 1 : 0;
+            return true;
+        }
         case 90: { /* SYS_WIDGET_FILEDIALOG_GET_PATH */
             char* out_buf = (char*)vmm_oversett_bruker_peker(context->rbx);
             uint32_t max_len = (uint32_t)context->rcx;
             context->rax = component_filedialog_get_result_path(aktiv_pid, out_buf, max_len);
+            return true;
+        }
+        case 95: { /* SYS_MOUSE_SET_CURSOR */
+            extern void mouse_driver_set_cursor_type(uint32_t type);
+            mouse_driver_set_cursor_type((uint32_t)context->rbx);
+            context->rax = 1;
+            return true;
+        }
+        case 96: { /* SYS_MOUSE_SET_CUSTOM_CURSOR */
+            extern void mouse_driver_set_custom_cursor(uint32_t w, uint32_t h, const uint32_t* argb_pixels);
+            uint32_t cw = (uint32_t)context->rbx;
+            uint32_t ch = (uint32_t)context->rcx;
+            const uint32_t* px = (const uint32_t*)vmm_oversett_bruker_peker(context->rdx);
+            mouse_driver_set_custom_cursor(cw, ch, px);
+            context->rax = 1;
             return true;
         }
     }

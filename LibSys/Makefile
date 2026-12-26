@@ -18,7 +18,7 @@ AR = $(CROSS_BIN)x86_64-elf-ar
 endif
 LIBGCC := $(shell $(CC) -m64 -mno-red-zone -print-libgcc-file-name)
 
-CFLAGS = -m64 -mno-red-zone -ffreestanding -O2 -Wall -Wextra -fPIC -fno-stack-protector -I../Include -c
+CFLAGS = -m64 -mno-red-zone -ffreestanding -O2 -Wall -Wextra -fPIC -fvisibility=hidden -fno-stack-protector -I../Include -c
 
 TARGETS = libaudio.elf codec_wav.elf codec_mp3.elf libnet.elf libtls.elf
 
@@ -52,23 +52,15 @@ libnet.elf: Network/libnet.o
 Network/libnet.o: Network/libnet.c
 	$(CC) $(CFLAGS) Network/libnet.c -o Network/libnet.o
 
-# 5. TLS 1.2 sikkerhetsmotor -> LIBTLS.ELF
-TLS_OBJS = Tls/libtls.o Tls/tls_sha256.o Tls/tls_x25519.o Tls/tls_aes_gcm.o
+# 5. TLS 1.3 / 1.2 sikkerhetsmotor -> LIBTLS.ELF
+TLS_OBJS = Tls/libtls.o Tls/tls_utils.o Tls/tls_record.o Tls/tls_handshake.o \
+           Tls/tls_sha256.o Tls/tls_x25519.o Tls/tls_aes_gcm.o
 
 libtls.elf: $(TLS_OBJS)
 	$(LD) -m elf_x86_64 -shared -nostdlib -e libtls_hent_api $(TLS_OBJS) $(LIBGCC) -o libtls.elf
 
-Tls/tls_aes_gcm.o: Tls/tls_aes_gcm.c
-	$(CC) $(CFLAGS) Tls/tls_aes_gcm.c -o Tls/tls_aes_gcm.o
-
-Tls/libtls.o: Tls/libtls.c
-	$(CC) $(CFLAGS) Tls/libtls.c -o Tls/libtls.o
-
-Tls/tls_sha256.o: Tls/tls_sha256.c
-	$(CC) $(CFLAGS) Tls/tls_sha256.c -o Tls/tls_sha256.o
-
-Tls/tls_x25519.o: Tls/tls_x25519.c
-	$(CC) $(CFLAGS) Tls/tls_x25519.c -o Tls/tls_x25519.o
+Tls/%.o: Tls/%.c Tls/tls_internal.h Tls/libtls.h
+	$(CC) $(CFLAGS) $< -o $@
 
 clean:
 	rm -f Audio/*.o Network/*.o Tls/*.o *.elf

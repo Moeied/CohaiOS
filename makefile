@@ -124,7 +124,7 @@ userland:
 	@$(MAKE) -C Programs/media_player
 
 # SELVSTENDIGE SYSTEMBIBLIOTEKER: Bygges og kopieres KUN hvis koden i LibSys/ endres
-.libsys_deployed: $(wildcard LibSys/*.c) $(wildcard LibSys/Graphics/*.c) $(wildcard LibSys/Audio/*.c) $(wildcard LibSys/Network/*.c) $(wildcard LibSys/Tls/*.c) $(wildcard LibSys/StatusPanel/*.c) $(wildcard Include/*.h)
+.libsys_deployed: $(wildcard LibSys/*.c) $(wildcard LibSys/Graphics/*.c) $(wildcard LibSys/Audio/*.c) $(wildcard LibSys/Network/*.c) $(wildcard LibSys/Tls/*.c) $(wildcard LibSys/StatusPanel/*.c) $(wildcard LibSys/vev/*.c) $(wildcard Include/*.h)
 	@if [ ! -f disk.img ]; then \
 		echo "FEIL: disk.img finnes ikke i rotmappen!"; \
 		exit 1; \
@@ -132,6 +132,7 @@ userland:
 	@$(MAKE) -C LibSys
 	@$(MAKE) -C LibSys/Graphics
 	@$(MAKE) -C LibSys/StatusPanel
+	@$(MAKE) -C LibSys/vev
 	@if command -v mcopy >/dev/null 2>&1; then \
 		for f in LibSys/*.elf; do \
 			upper_name=$$(basename "$$f" | tr 'a-z' 'A-Z'); \
@@ -160,6 +161,13 @@ disk.img: kernel.bin userland .libsys_deployed
 	dd if=kernel.bin of=disk.img bs=512 seek=1 conv=notrunc status=none
 	@if command -v mcopy >/dev/null 2>&1; then \
 		mmd -D s -i disk.img@@5243392 ::/ICONS 2>/dev/null || true; \
+		mmd -D s -i disk.img@@5243392 ::/SYSTEM 2>/dev/null || true; \
+		mmd -D s -i disk.img@@5243392 ::/ICONS/VEV 2>/dev/null || true; \
+		mmd -D s -i disk.img@@5243392 ::/ICONS/VEV/PROGRAM_ICONS 2>/dev/null || true; \
+		mmd -D s -i disk.img@@5243392 ::/ICONS/VEV/MOUSE_CURSORS 2>/dev/null || true; \
+		if [ -f "System/VEV.CFG" ]; then mcopy -o -i disk.img@@5243392 System/VEV.CFG ::/SYSTEM/VEV.CFG; fi; \
+		for f in Icons/vev/program_icons/*; do if [ -f "$$f" ]; then upper=$$(basename "$$f" | tr 'a-z' 'A-Z'); mcopy -o -i disk.img@@5243392 "$$f" "::/ICONS/VEV/PROGRAM_ICONS/$$upper"; fi; done; \
+		for f in Icons/vev/mouse_cursors/*; do if [ -f "$$f" ]; then upper=$$(basename "$$f" | tr 'a-z' 'A-Z'); mcopy -o -i disk.img@@5243392 "$$f" "::/ICONS/VEV/MOUSE_CURSORS/$$upper"; fi; done; \
 		for ic in start.png shell.png flint.png vev.png Icons/*.png Icons/*.ico *.ico; do \
 			if [ -f "$$ic" ]; then \
 				upper_ic=$$(basename "$$ic" | tr 'a-z' 'A-Z'); \
@@ -246,6 +254,7 @@ clean:
 	@$(MAKE) -C LibSys clean
 	@$(MAKE) -C LibSys/Graphics
 	@$(MAKE) -C LibSys/StatusPanel clean
+	@$(MAKE) -C LibSys/vev clean
 	@$(MAKE) -C Library clean
 	@$(MAKE) -C Programs/shell clean
 	@$(MAKE) -C Programs/flint clean

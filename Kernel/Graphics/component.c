@@ -1541,20 +1541,49 @@ void component_tree_mouse_up(Widget* self, uint32_t mx, uint32_t my, uint32_t bu
     TreeNode* clicked_node = component_tree_get_node_by_visible_index(self, target_visible_index);
     if (!clicked_node) return;
 
-    /* Sjekk om klikket traff [+] / [-] knappen */
-    uint32_t indent_x = abs_x + 4 + (clicked_node->depth * 16);
-    if (clicked_node->is_folder && mx >= indent_x && mx <= indent_x + 14) {
-        component_tree_set_expanded(self, clicked_node, !clicked_node->is_expanded);
+    bool was_already_selected = (self->selected_node == clicked_node);
+
+    if (self->type == WIDGET_TYPE_TREE) {
+        if (clicked_node->is_folder) {
+            if (clicked_node->first_child == NULL) {
+                /* Bygg full sti oppover og last inn undermapper on-demand */
+                TreeNode* chain[32];
+                int d = 0;
+                TreeNode* cur = clicked_node;
+                while (cur != NULL && d < 32) {
+                    chain[d++] = cur;
+                    cur = cur->parent;
+                }
+                char full_path[256];
+                uint32_t pos = 0U;
+                full_path[pos++] = '/';
+                for (int i = d - 1; i >= 0; i--) {
+                    const char* nm = chain[i]->text;
+                    if (!nm || nm[0] == '\0' || (nm[0] == '/' && nm[1] == '\0')) continue;
+                    if (pos > 1U && pos + 1U < sizeof(full_path)) full_path[pos++] = '/';
+                    uint32_t j = 0U;
+                    while (nm[j] != '\0' && pos + 1U < sizeof(full_path)) {
+                        full_path[pos++] = nm[j++];
+                    }
+                }
+                full_path[pos] = '\0';
+                component_tree_populate_from_dir(self, clicked_node, full_path);
+            }
+            component_tree_set_expanded(self, clicked_node, !clicked_node->is_expanded);
+        }
+        /* Alltid velg noden i venstre tre slik at høyre panel oppdaterer mappen */
+        self->selected_node = clicked_node;
+        window_manager_needs_update = true;
+        if (self->on_tree_select != NULL) {
+            self->on_tree_select(self, clicked_node, self->user_data);
+        }
         return;
     }
 
-    /* Valg av node */
-    bool was_already_selected = (self->selected_node == clicked_node);
-    component_tree_select_node(self, clicked_node);
-
-    /* Hvis den allerede var valgt, eller det er en mappe: aktiver */
     if (was_already_selected && self->on_tree_activate != NULL) {
         self->on_tree_activate(self, clicked_node, self->user_data);
+    } else {
+        component_tree_select_node(self, clicked_node);
     }
 }
 
@@ -1577,7 +1606,13 @@ static void tree_populate_callback(const char* name, uint8_t attr, uint32_t size
     }
 
     bool is_dir = ((attr & 0x10) != 0);
-    component_tree_add_node(pctx->tree, pctx->parent, name, is_dir, (void*)(uintptr_t)size_bytes);
+    if (!is_dir && pctx->tree->type == WIDGET_TYPE_TREE) {
+        return;
+    }
+    TreeNode* added = component_tree_add_node(pctx->tree, pctx->parent, name, is_dir, (void*)(uintptr_t)size_bytes);
+    if (is_dir && added != NULL) {
+        added->is_expanded = false;
+    }
 }
 
 int component_tree_populate_from_dir(Widget* tree, TreeNode* parent, const char* dir_path) {
@@ -1965,4 +2000,152 @@ void component_filedialog_notify_window_closed(Window* win_ptr) {
         pbox->io.win_event_type = 7U;
         pbox->io.win_alloc_id   = 0U;
     }
+}
+
+
+static struct {
+    bool     active;
+    uint32_t owner_pid;
+    Window*  win;
+    Window*  prev_win;
+    Widget*  txt_pw;
+    char     raw_pw[64];
+    uint32_t raw_len;
+} g_pw = { false, 0U, NULL, NULL, NULL, { 0 }, 0U };
+
+static void pw_sync_masked_text(void) {
+    if (!g_pw.txt_pw) return;
+    char stars[64];
+    uint32_t n = (g_pw.raw_len < 63U) ? g_pw.raw_len : 63U;
+    for (uint32_t i = 0U; i < n; i++) stars[i] = '*';
+    stars[n] = '\0';
+    fd_set_textbox_text(g_pw.txt_pw, stars);
+}
+
+static void pw_finish(uint32_t btn_res) {
+    if (!g_pw.active) return;
+    uint32_t pid = g_pw.owner_pid;
+    Window* w = g_pw.win;
+    Window* prev_w = g_pw.prev_win;
+
+    g_fd.result_pid = pid;
+    *(g_fd.result_path + 0) = '\0';
+    if (btn_res == 1U) {
+        fd_strcpy(g_fd.result_path, g_pw.raw_pw, sizeof(g_fd.result_path));
+    }
+
+    for (uint32_t i = 0U; i < sizeof(g_pw.raw_pw); i++) g_pw.raw_pw[i] = '\0';
+    g_pw.raw_len = 0U;
+    g_pw.active  = false;
+    g_pw.win     = NULL;
+    g_pw.txt_pw  = NULL;
+
+    if (w != NULL) {
+        window_manager_lukk_vindu_ved_peker(w);
+    }
+    if (prev_w != NULL) {
+        aktivt_vindu = prev_w;
+    }
+
+    volatile shared_bridge_t* pbox = syscall_hent_prosess_bro(pid);
+    if (pbox != NULL) {
+        pbox->io.win_event_type = 8U; /* WIDGET_EVENT_MSGBOX_RESULT */
+        pbox->io.win_alloc_id   = btn_res;
+    }
+    window_manager_needs_update = true;
+}
+
+static void pw_on_ok_click(Widget* btn, void* user_data) { (void)btn; (void)user_data; pw_finish(1U); }
+static void pw_on_cancel_click(Widget* btn, void* user_data) { (void)btn; (void)user_data; pw_finish(2U); }
+
+static void pw_textbox_key_down(Widget* self, uint32_t key_code, char ascii) {
+    (void)self;
+    (void)key_code;
+    if (ascii == '\n' || ascii == '\r') {
+        pw_finish(1U);
+        return;
+    }
+    if (ascii == 27) {
+        pw_finish(2U);
+        return;
+    }
+    if (ascii == '\b') {
+        if (g_pw.raw_len > 0U) {
+            g_pw.raw_len--;
+            g_pw.raw_pw[g_pw.raw_len] = '\0';
+            pw_sync_masked_text();
+            window_manager_needs_update = true;
+        }
+        return;
+    }
+    if (ascii >= 32 && ascii < 127 && g_pw.raw_len + 1U < sizeof(g_pw.raw_pw)) {
+        g_pw.raw_pw[g_pw.raw_len++] = ascii;
+        g_pw.raw_pw[g_pw.raw_len] = '\0';
+        pw_sync_masked_text();
+        window_manager_needs_update = true;
+    }
+}
+
+struct Window* component_password_dialog_create(uint32_t owner_pid, const char* tittel, const char* melding) {
+    if (g_pw.active && g_pw.win != NULL) {
+        pw_finish(2U);
+    }
+
+    uint32_t sw = component_get_screen_w();
+    uint32_t sh = component_get_screen_h();
+    uint32_t dlg_w = 380U;
+    uint32_t dlg_h = 176U;
+    uint32_t dlg_x = (sw > dlg_w) ? ((sw - dlg_w) / 2U) : 40U;
+    uint32_t dlg_y = (sh > dlg_h) ? ((sh - dlg_h) / 2U) : 40U;
+
+    Window* prev_w = aktivt_vindu;
+    Window* win = window_manager_create_window(dlg_x, dlg_y, dlg_w, dlg_h, 0x001E293BU,
+                                               (tittel && *tittel) ? tittel : "Sudo-autentisering");
+    if (!win) return NULL;
+
+    for (uint32_t i = 0U; i < sizeof(g_pw.raw_pw); i++) g_pw.raw_pw[i] = '\0';
+    g_pw.raw_len   = 0U;
+    g_pw.active    = true;
+    g_pw.owner_pid = owner_pid;
+    g_pw.win       = win;
+    g_pw.prev_win  = prev_w;
+    g_pw.txt_pw    = NULL;
+
+    Widget* lbl_msg = component_create_label(16U, 36U,
+                                             (melding && *melding) ? melding : "Skriv sudo-passord for aa fortsette:",
+                                             0x00F8FAFCU, true);
+    if (lbl_msg) window_add_widget(win, lbl_msg);
+
+    Widget* lbl_pw = component_create_label(16U, 72U, "Passord:", 0x0038BDF8U, true);
+    if (lbl_pw) window_add_widget(win, lbl_pw);
+
+    Widget* tb = (Widget*)memory_manager_allocate(sizeof(Widget));
+    if (tb) {
+        for (uint32_t i = 0; i < sizeof(Widget); i++) ((uint8_t*)tb)[i] = 0;
+        tb->x = 92U;
+        tb->y = 66U;
+        tb->width = dlg_w - 108U;
+        tb->height = 26U;
+        tb->bakgrunns_farge = 0x000F172AU;
+        tb->forgrunns_farge = 0x00F8FAFCU;
+        tb->type = WIDGET_TYPE_TEXTBOX;
+        tb->this = tb;
+        tb->draw = widget_draw_textbox_multiline;
+        tb->mouse_up = default_widget_textbox_mouse_up;
+        tb->key_down = pw_textbox_key_down;
+        g_pw.txt_pw = tb;
+        fd_set_textbox_text(tb, "");
+        window_add_widget(win, tb);
+    }
+
+    uint32_t btn_y = dlg_h - 40U;
+    Widget* btn_ok = component_create_button(dlg_w - 192U, btn_y, 88U, 28U, "Godkjenn", 0x002E7D32U, pw_on_ok_click);
+    if (btn_ok) window_add_widget(win, btn_ok);
+
+    Widget* btn_can = component_create_button(dlg_w - 96U, btn_y, 80U, 28U, "Avbryt", 0x0064748BU, pw_on_cancel_click);
+    if (btn_can) window_add_widget(win, btn_can);
+
+    aktivt_vindu = win;
+    window_manager_needs_update = true;
+    return win;
 }

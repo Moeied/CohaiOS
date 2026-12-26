@@ -591,7 +591,6 @@ static void net_get_ipv4_info(libnet_ipv4_info_t* out_info) {
     if (out_info) *out_info = ip_info;
 }
 
-static libnet_api_t libnet_api;
 
 bool libnet_hent_api(void* api_ptr) {
     if (!api_ptr) return false;

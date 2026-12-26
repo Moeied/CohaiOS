@@ -278,6 +278,15 @@ uint8_t* disk_read_program_pages(const char *filename, uint32_t *out_pages) {
     return buf;
 }
 
+int disk_read_file_range(const char *filename, uint32_t offset, uint8_t *out_buf, uint32_t len) {
+    if (dm_status != 1 || !filename || !out_buf) return -1;
+    if (len == 0U) return 0;
+    const char *rel = NULL;
+    const vfs_mount_t *m = vfs_resolve_mount(filename, &rel);
+    if (!m || !m->driver || !m->driver->read_range) return -1;
+    return m->driver->read_range(m->fs_ctx, rel, offset, out_buf, len);
+}
+
 int write_file(const char *filename, uint8_t *buffer, uint32_t size) {
     if (dm_status != 1 || !filename || !buffer) return -1;
     const char *rel = NULL;

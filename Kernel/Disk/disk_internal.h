@@ -26,6 +26,7 @@ typedef struct fs_driver {
     /* Fil- og katalogoperasjoner relativt til monteringspunktets rot */
     uint8_t* (*read_file)(void *fs_ctx, const char *rel_path);
     uint8_t* (*read_file_pages)(void *fs_ctx, const char *rel_path, uint32_t *out_pages);
+    int      (*read_range)(void *fs_ctx, const char *rel_path, uint32_t offset, uint8_t *out_buf, uint32_t len);
     int      (*write_file)(void *fs_ctx, const char *rel_path, const uint8_t *buf, uint32_t size);
     int      (*list_dir)(void *fs_ctx, const char *rel_path, fs_dir_callback_t cb, void *ctx);
     int      (*make_dir)(void *fs_ctx, const char *rel_path);

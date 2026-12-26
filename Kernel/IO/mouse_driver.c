@@ -174,8 +174,57 @@ void mouse_driver_get_dimensions(uint32_t* w, uint32_t* h) {
     if (h) *h = 16;
 }
 
+static CursorType g_active_cursor_type = CURSOR_NORMAL;
+static uint32_t   g_custom_cursor_w    = 0U;
+static uint32_t   g_custom_cursor_h    = 0U;
+static uint32_t   g_custom_cursor_px[32U * 32U];
+
+void mouse_driver_set_cursor_type(CursorType type) {
+    g_active_cursor_type = type;
+    g_custom_cursor_w    = 0U;
+    g_custom_cursor_h    = 0U;
+    extern volatile bool window_manager_needs_update;
+    window_manager_needs_update = true;
+}
+
+void mouse_driver_set_custom_cursor(uint32_t w, uint32_t h, const uint32_t* argb_pixels) {
+    if (!argb_pixels || w == 0U || h == 0U || w > 32U || h > 32U) {
+        g_custom_cursor_w = 0U;
+        g_custom_cursor_h = 0U;
+        return;
+    }
+    g_custom_cursor_w = w;
+    g_custom_cursor_h = h;
+    for (uint32_t i = 0U; i < w * h; i++) {
+        *(g_custom_cursor_px + i) = *(argb_pixels + i);
+    }
+    extern volatile bool window_manager_needs_update;
+    window_manager_needs_update = true;
+}
+
 void mouse_driver_render_to_buffer(uint32_t* buffer, uint32_t pitch, int32_t mx, int32_t my) {
     if (!buffer || screen_width == 0 || screen_height == 0) return;
+
+    if (g_custom_cursor_w > 0U && g_custom_cursor_h > 0U) {
+        for (uint32_t py = 0U; py < g_custom_cursor_h; py++) {
+            for (uint32_t px = 0U; px < g_custom_cursor_w; px++) {
+                int32_t bx = mx + (int32_t)px;
+                int32_t by = my + (int32_t)py;
+                if (bx >= 0 && bx < (int32_t)screen_width && by >= 0 && by < (int32_t)screen_height) {
+                    uint32_t argb = *(g_custom_cursor_px + (py * g_custom_cursor_w + px));
+                    uint8_t alpha = (uint8_t)((argb >> 24) & 0xFFU);
+                    if (alpha >= 128U) {
+                        buffer[by * pitch + bx] = (argb & 0x00FFFFFFU);
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    const uint8_t (*mat)[8] = cursor_normal;
+    if (g_active_cursor_type == CURSOR_HAND) mat = cursor_hand;
+    else if (g_active_cursor_type == CURSOR_TEXT) mat = cursor_text;
 
     for (int py = 0; py < 16; py++) {
         for (int px = 0; px < 8; px++) {
@@ -183,7 +232,7 @@ void mouse_driver_render_to_buffer(uint32_t* buffer, uint32_t pitch, int32_t mx,
             int32_t by = my + py;
 
             if (bx >= 0 && bx < (int32_t)screen_width && by >= 0 && by < (int32_t)screen_height) {
-                uint8_t pixel_type = cursor_normal[py][px];
+                uint8_t pixel_type = mat[py][px];
                 if (pixel_type != 0) {
                     uint32_t color_value = (pixel_type == 1) ? 0x00FFFFFF : 0x00000000;
                     buffer[by * pitch + bx] = color_value;

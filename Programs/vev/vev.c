@@ -1,17 +1,17 @@
 /* =======================================================================
  * FILE: Programs/vev/vev.c
- * DESCRIPTION: Vev Nettleser - Modulær applikasjonskjerne (UI, historikk,
- *              bokmerker, grafisk lerret og hendelsesløkke).
+ * DESCRIPTION: Vev Nettleser - Tynn, CFG-styrt GUI-applikasjonsramme.
  * ======================================================================= */
 
 #include "libwidget.h"
 #include "libgfx.h"
+#include "libimg.h"
 #include "shared_api.h"
 #include "user_fs.h"
 #include "user_net.h"
-#include "vev_net.h"
-#include "vev_html.h"
-#include "vev_render.h"
+#include "user_dl.h"
+#include "vev_engine.h"
+#include "mouse_cursor.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -26,61 +26,87 @@ extern void* malloc(size_t bytes);
 extern void  free(void* ptr);
 
 enum {
-    VEV_WIN_X             = 50U,
-    VEV_WIN_Y             = 30U,
-    VEV_WIN_W             = 720U,
-    VEV_WIN_H             = 460U,
-    VEV_MIN_WIN_W         = 460U,
-    VEV_MIN_WIN_H         = 280U,
+    VEV_WIN_X          = 50U,
+    VEV_WIN_Y          = 30U,
+    VEV_WIN_W          = 720U,
+    VEV_WIN_H          = 460U,
+    VEV_MIN_WIN_W      = 460U,
+    VEV_MIN_WIN_H      = 280U,
 
-    UI_MARGIN_X           = 10U,
-    UI_BOTTOM_PAD         = 10U,
-    TOOLBAR_Y             = 30U,
-    TOOLBAR_BTN_H         = 26U,
-    TOOLBAR_BTN_GAP       = 5U,
-    ADDR_BAR_Y            = 60U,
-    ADDR_BAR_H            = 26U,
-    CONTENT_Y             = 92U,
-    STATUS_BAR_H          = 22U,
+    UI_MARGIN_X        = 10U,
+    TOOLBAR_Y          = 30U,
+    TOOLBAR_BTN_H      = 26U,
+    TOOLBAR_BTN_GAP    = 5U,
+    ADDR_BAR_Y         = 60U,
+    ADDR_BAR_H         = 26U,
+    CONTENT_Y          = 92U,
+    STATUS_BAR_H       = 22U,
 
-    MAX_HISTORY           = 24,
-    MAX_BOOKMARKS         = 10U,
-    MAX_LINK_URL          = VEV_NET_MAX_URL_LEN,
-    MAX_BOOKMARK_LABEL    = 64U,
-    MAX_STATUS_LEN        = 96U,
-    LOCAL_FILE_MAX_BYTES  = 16384U,
-    KEY_ESC               = 27
+    ICON_DRAW_SIZE     = 18U,
+    CURSOR_MAX_SIZE    = 24U,
+    MAX_HISTORY        = 24,
+    MAX_LINK_URL       = VEV_ENG_MAX_URL_LEN,
+    MAX_STATUS_LEN     = VEV_ENG_MAX_STATUS_LEN,
+    KEY_ESC            = 27
 };
 
-#define VEV_COLOR_BG            0x00181C24U
-#define VEV_COLOR_BTN_DEFAULT   0x002E3440U
-#define VEV_COLOR_BTN_SCROLL    0x0037474FU
-#define VEV_COLOR_ADDR_BG       0x00232936U
-#define VEV_COLOR_BTN_GO        0x001565C0U
-#define VEV_COLOR_PROGRESS      0x002196F3U
+#define VEV_COLOR_BG          0x00181C24U
+#define VEV_COLOR_BTN_DEFAULT 0x002E3440U
+#define VEV_COLOR_BTN_SCROLL  0x0037474FU
+#define VEV_COLOR_ADDR_BG     0x00232936U
+#define VEV_COLOR_BTN_GO      0x001565C0U
+#define VEV_COLOR_PROGRESS    0x002196F3U
 
 typedef struct {
-    char label[MAX_BOOKMARK_LABEL];
-    char url[MAX_LINK_URL];
-} vev_bookmark_t;
+    char cursor_dir[128];
+    char icon_dir[128];
+    char cursor_default[64];
+    char cursor_link[64];
+    char cursor_text[64];
+    char icon_back[64];
+    char icon_forward[64];
+    char icon_home[64];
+    char homepage[256];
+} vev_config_t;
 
-static vev_bookmark_t g_bookmarks[MAX_BOOKMARKS];
-static uint32_t       g_bookmark_count = 0U;
-static char           g_homepage[MAX_LINK_URL];
+typedef struct {
+    bool     loaded;
+    uint32_t w;
+    uint32_t h;
+    uint32_t pixels[CURSOR_MAX_SIZE * CURSOR_MAX_SIZE];
+} vev_scaled_sprite_t;
 
-static uint32_t btn_back_id     = 0U;
-static uint32_t btn_forward_id  = 0U;
-static uint32_t btn_home_id     = 0U;
-static uint32_t btn_reload_id   = 0U;
-static uint32_t btn_up_id       = 0U;
-static uint32_t btn_down_id     = 0U;
-static uint32_t prog_bar_id     = 0U;
-static uint32_t btn_addr_id     = 0U;
-static uint32_t btn_go_id       = 0U;
-static uint32_t lbl_status_id   = 0U;
+static vev_engine_api_t*   g_engine = NULL;
+static libimg_interface_t  g_img_storage;
+static libimg_interface_t* g_img    = NULL;
+static vev_config_t        g_cfg;
 
-static uint32_t cur_win_w       = VEV_WIN_W;
-static uint32_t cur_win_h       = VEV_WIN_H;
+static vev_scaled_sprite_t g_ico_back;
+static vev_scaled_sprite_t g_ico_forward;
+static vev_scaled_sprite_t g_ico_home;
+
+static vev_scaled_sprite_t g_cur_normal;
+static vev_scaled_sprite_t g_cur_hand;
+static vev_scaled_sprite_t g_cur_text;
+
+static uint32_t btn_back_id    = 0U;
+static uint32_t btn_forward_id = 0U;
+static uint32_t btn_home_id    = 0U;
+static uint32_t btn_reload_id  = 0U;
+static uint32_t btn_up_id      = 0U;
+static uint32_t btn_down_id    = 0U;
+static uint32_t prog_bar_id    = 0U;
+static uint32_t btn_addr_id    = 0U;
+static uint32_t btn_go_id      = 0U;
+static uint32_t lbl_status_id  = 0U;
+
+static uint32_t cur_win_w = VEV_WIN_W;
+static uint32_t cur_win_h = VEV_WIN_H;
+
+static uint32_t btn_back_x    = 10U;
+static uint32_t btn_forward_x = 52U;
+static uint32_t btn_home_x    = 94U;
+static uint32_t addr_bar_w    = 638U;
 
 static char     current_url[MAX_LINK_URL];
 static char     last_status[MAX_STATUS_LEN];
@@ -91,25 +117,40 @@ static bool     typing_url      = false;
 static bool     typing_link_num = false;
 
 static char     history_stack[MAX_HISTORY][MAX_LINK_URL];
-static int      history_idx     = -1;
-static int      history_max     = -1;
+static int32_t  history_count = 0;
+static int32_t  history_idx   = -1;
 
-static uint32_t scroll_line     = 0U;
-static uint32_t total_lines     = 1U;
-static uint32_t visible_lines   = 12U;
+static uint32_t scroll_line   = 0U;
+static uint32_t total_lines   = 1U;
+static uint32_t visible_lines = 16U;
 
-static void b_strcpy(char* dst, const char* src, uint32_t max_len) {
-    if (!dst || !src || max_len == 0U) return;
+static uint32_t g_active_cursor_mode = 99U;
+
+static void vev_strcpy(char* dst, const char* src, uint32_t cap) {
+    if (!dst || cap == 0U) return;
     uint32_t i = 0U;
-    while (src[i] != '\0' && (i + 1U) < max_len) {
-        dst[i] = src[i];
-        i++;
+    if (src) {
+        while (src[i] != '\0' && (i + 1U) < cap) {
+            dst[i] = src[i];
+            i++;
+        }
     }
     dst[i] = '\0';
 }
 
-static bool b_streq(const char* a, const char* b) {
-    if (!a || !b) return false;
+static void vev_strcat(char* dst, const char* src, uint32_t cap) {
+    if (!dst || !src || cap == 0U) return;
+    uint32_t d = 0U;
+    while (dst[d] != '\0') d++;
+    uint32_t i = 0U;
+    while (src[i] != '\0' && (d + i + 1U) < cap) {
+        dst[d + i] = src[i];
+        i++;
+    }
+    dst[d + i] = '\0';
+}
+
+static bool vev_streq(const char* a, const char* b) {
     uint32_t i = 0U;
     while (a[i] != '\0' && b[i] != '\0') {
         if (a[i] != b[i]) return false;
@@ -118,475 +159,641 @@ static bool b_streq(const char* a, const char* b) {
     return a[i] == b[i];
 }
 
-static bool b_starts_with_ci(const char* str, const char* prefix) {
-    if (!str || !prefix) return false;
-    for (uint32_t i = 0U; prefix[i] != '\0'; i++) {
-        char a = str[i];
-        char b = prefix[i];
-        if (a == '\0') return false;
-        if (a >= 'a' && a <= 'z') a = (char)(a - 'a' + 'A');
-        if (b >= 'a' && b <= 'z') b = (char)(b - 'a' + 'A');
-        if (a != b) return false;
-    }
-    return true;
+static bool vev_is_printable(unsigned char c) {
+    return (c >= 32U && c <= 126U);
 }
 
-static inline bool b_is_printable_ascii(unsigned char ch) {
-    return (ch >= 32U && ch <= 126U);
+static int32_t host_http_request(const char* url, uint8_t* out_buf, uint32_t max_len, uint32_t* out_len) {
+    int32_t rc = unet_http_get(url, out_buf, max_len);
+    if (out_len) *out_len = (rc > 0) ? (uint32_t)rc : 0U;
+    return rc;
 }
 
-static void b_int_to_str(int val, char* buf) {
-    if (!buf) return;
-    if (val == 0) {
-        buf[0] = '0';
-        buf[1] = '\0';
-        return;
-    }
-    char tmp[16];
-    uint32_t idx = 0U;
-    if (val < 0) {
-        *buf++ = '-';
-        val = -val;
-    }
-    while (val > 0 && idx < (sizeof(tmp) - 1U)) {
-        tmp[idx++] = (char)('0' + (val % 10));
-        val /= 10;
-    }
-    uint32_t out = 0U;
-    while (idx > 0U) buf[out++] = tmp[--idx];
-    buf[out] = '\0';
+static int32_t host_http_fetch(const char* url) {
+    return unet_http_fetch(url);
 }
 
-static void vev_render_viewport(void);
+static int32_t host_http_read_staged(uint8_t* out_buf, uint32_t buf_cap) {
+    return unet_http_read_staged(out_buf, buf_cap);
+}
 
-static void vev_update_address_bar(void) {
-    uint32_t pos = 0U;
-    const uint32_t safe_limit = (uint32_t)sizeof(addr_display) - 2U;
-    const char* prefix = typing_url ? "URL: " : (typing_link_num ? "Lenke #: " : "");
+static uint32_t host_get_file_size(const char* path) {
+    int32_t s = ufs_file_size(path);
+    return (s > 0) ? (uint32_t)s : 0U;
+}
 
-    for (uint32_t i = 0U; prefix[i] != '\0' && pos < safe_limit; i++) {
-        addr_display[pos++] = prefix[i];
+static uint8_t* host_read_file(const char* path) {
+    int32_t s = ufs_file_size(path);
+    if (s <= 0) return NULL;
+    uint8_t* buf = (uint8_t*)malloc((uint32_t)s + 1U);
+    if (!buf) return NULL;
+    int32_t got = ufs_read_file(path, buf, (uint32_t)s);
+    if (got <= 0) {
+        free(buf);
+        return NULL;
     }
+    buf[got] = 0U;
+    return buf;
+}
 
-    const char* src = (typing_url || typing_link_num) ? input_url : current_url;
-    for (uint32_t i = 0U; src[i] != '\0' && pos < safe_limit; i++) {
-        addr_display[pos++] = src[i];
-    }
+static void host_get_win_origin(uint32_t* out_x, uint32_t* out_y) {
+    if (out_x) *out_x = boot_api_bridge ? boot_api_bridge->io.win_alloc_x : 0U;
+    if (out_y) *out_y = boot_api_bridge ? boot_api_bridge->io.win_alloc_y : 0U;
+}
 
-    if (typing_url || typing_link_num) {
-        addr_display[pos++] = '_';
-    }
-    addr_display[pos] = '\0';
+static vev_host_services_t g_host_services;
 
-    if (btn_addr_id != 0U) {
-        widget_user_set_text(btn_addr_id, addr_display);
-    }
-    io_refresh_screen();
+static void vev_init_host_services(void) {
+    g_host_services.abi_version          = VEV_ENGINE_ABI_VERSION;
+    g_host_services.malloc_fn            = malloc;
+    g_host_services.free_fn              = free;
+    g_host_services.get_file_size_fn     = host_get_file_size;
+    g_host_services.read_file_fn         = host_read_file;
+    g_host_services.http_request_fn      = host_http_request;
+    g_host_services.http_fetch_fn        = host_http_fetch;
+    g_host_services.http_read_staged_fn  = host_http_read_staged;
+    g_host_services.textbox_clear_fn     = widget_textbox_clear;
+    g_host_services.textbox_print_fn     = widget_textbox_print;
+    g_host_services.textbox_put_char_fn  = widget_textbox_put_char;
+    g_host_services.textbox_set_color_fn = NULL;
+    g_host_services.textbox_set_scale_fn = NULL;
+    g_host_services.widget_set_bounds_fn = widget_user_set_bounds;
+    g_host_services.get_win_origin_fn    = host_get_win_origin;
+    g_host_services.refresh_screen_fn    = io_refresh_screen;
+    g_host_services.dl_open_fn           = user_dl_open;
+    g_host_services.dl_close_fn          = user_dl_close;
 }
 
 static void vev_load_config(void) {
-    const size_t cfg_cap = 4096U;
-    g_bookmark_count = 0U;
-    b_strcpy(g_homepage, "about:home", sizeof(g_homepage));
+    vev_strcpy(g_cfg.cursor_dir,     "/Icons/vev/mouse_cursors", sizeof(g_cfg.cursor_dir));
+    vev_strcpy(g_cfg.icon_dir,       "/Icons/vev/program_icons", sizeof(g_cfg.icon_dir));
+    vev_strcpy(g_cfg.cursor_default, "normal.png",               sizeof(g_cfg.cursor_default));
+    vev_strcpy(g_cfg.cursor_link,    "hand.png",                 sizeof(g_cfg.cursor_link));
+    vev_strcpy(g_cfg.cursor_text,    "text.png",                 sizeof(g_cfg.cursor_text));
+    vev_strcpy(g_cfg.icon_back,      "back.png",                 sizeof(g_cfg.icon_back));
+    vev_strcpy(g_cfg.icon_forward,   "forward.png",              sizeof(g_cfg.icon_forward));
+    vev_strcpy(g_cfg.icon_home,      "home.png",                 sizeof(g_cfg.icon_home));
+    vev_strcpy(g_cfg.homepage,       "vev://start",              sizeof(g_cfg.homepage));
 
-    uint8_t* raw = (uint8_t*)malloc(cfg_cap);
+    const char* cfg_path = "/System/VEV.CFG";
+    int32_t sz = ufs_file_size(cfg_path);
+    if (sz <= 0) {
+        cfg_path = "/Programs/VEV.CFG";
+        sz = ufs_file_size(cfg_path);
+    }
+    if (sz <= 0) return;
+
+    uint8_t* raw = (uint8_t*)malloc((uint32_t)sz + 1U);
     if (!raw) return;
+    int32_t got = ufs_read_file(cfg_path, raw, (uint32_t)sz);
+    if (got <= 0) { free(raw); return; }
+    raw[got] = 0U;
 
-    int32_t n = ufs_read_file("/Config/VEV.CFG", raw, (uint32_t)(cfg_cap - 1U));
-    if (n > 0) {
-        raw[n] = '\0';
-        uint32_t pos = 0U;
-        char line[MAX_LINK_URL + MAX_BOOKMARK_LABEL];
-
-        while (pos < (uint32_t)n && raw[pos] != '\0') {
-            uint32_t out = 0U;
-            while (pos < (uint32_t)n && raw[pos] != '\0') {
-                char c = (char)raw[pos++];
-                if (c == '\n') break;
-                if (c == '\r') continue;
-                if ((out + 1U) < sizeof(line)) line[out++] = c;
+    uint32_t pos = 0U;
+    uint32_t len = (uint32_t)got;
+    while (pos < len) {
+        while (pos < len && (raw[pos] == ' ' || raw[pos] == '\t' || raw[pos] == '\r' || raw[pos] == '\n')) pos++;
+        if (pos >= len) break;
+        if (raw[pos] == '#') {
+            while (pos < len && raw[pos] != '\n') pos++;
+            continue;
+        }
+        char key[64];
+        uint32_t kk = 0U;
+        while (pos < len && raw[pos] != '=' && raw[pos] != '\n' && raw[pos] != '\r') {
+            if (raw[pos] != ' ' && raw[pos] != '\t' && kk + 1U < sizeof(key)) {
+                key[kk++] = (char)raw[pos];
             }
-            line[out] = '\0';
-            if (line[0] == '\0' || line[0] == '#' || line[0] == '[') continue;
+            pos++;
+        }
+        key[kk] = '\0';
+        if (pos < len && raw[pos] == '=') pos++;
+        while (pos < len && (raw[pos] == ' ' || raw[pos] == '\t')) pos++;
 
-            int eq = -1;
-            for (int i = 0; line[i] != '\0'; i++) {
-                if (line[i] == '=') { eq = i; break; }
-            }
-            if (eq <= 0) continue;
+        char val[192];
+        uint32_t vk = 0U;
+        while (pos < len && raw[pos] != '\r' && raw[pos] != '\n') {
+            if (vk + 1U < sizeof(val)) val[vk++] = (char)raw[pos];
+            pos++;
+        }
+        while (vk > 0U && (val[vk - 1U] == ' ' || val[vk - 1U] == '\t')) vk--;
+        val[vk] = '\0';
 
-            if (b_starts_with_ci(line, "homepage=")) {
-                b_strcpy(g_homepage, &line[eq + 1], sizeof(g_homepage));
-            } else if (b_starts_with_ci(line, "bookmark") && g_bookmark_count < MAX_BOOKMARKS) {
-                const char* val = &line[eq + 1];
-                int pipe = -1;
-                for (int i = 0; val[i] != '\0'; i++) {
-                    if (val[i] == '|') { pipe = i; break; }
+        if (vev_streq(key, "cursor_dir"))          vev_strcpy(g_cfg.cursor_dir, val, sizeof(g_cfg.cursor_dir));
+        else if (vev_streq(key, "icon_dir"))       vev_strcpy(g_cfg.icon_dir, val, sizeof(g_cfg.icon_dir));
+        else if (vev_streq(key, "cursor_default")) vev_strcpy(g_cfg.cursor_default, val, sizeof(g_cfg.cursor_default));
+        else if (vev_streq(key, "cursor_link"))    vev_strcpy(g_cfg.cursor_link, val, sizeof(g_cfg.cursor_link));
+        else if (vev_streq(key, "cursor_text"))    vev_strcpy(g_cfg.cursor_text, val, sizeof(g_cfg.cursor_text));
+else if (vev_streq(key, "icon_back"))      vev_strcpy(g_cfg.icon_back, val, sizeof(g_cfg.icon_back));
+else if (vev_streq(key, "icon_forward"))   vev_strcpy(g_cfg.icon_forward, val, sizeof(g_cfg.icon_forward));
+else if (vev_streq(key, "icon_home"))      vev_strcpy(g_cfg.icon_home, val, sizeof(g_cfg.icon_home));
+else if (vev_streq(key, "homepage"))       vev_strcpy(g_cfg.homepage, val, sizeof(g_cfg.homepage));
+}
+free(raw);
+}
+
+static void* img_alloc_cb(uint64_t bytes) { return malloc((size_t)bytes); }
+static void  img_free_cb(void* ptr)       { free(ptr); }
+
+static void vev_load_scaled_sprite(const char* dir,
+                                   const char* filename,
+                                   uint32_t target_w,
+                                   uint32_t target_h,
+                                   vev_scaled_sprite_t* out_sprite) {
+    if (!out_sprite) return;
+    out_sprite->loaded = false;
+    if (!g_img || !g_img->decode_auto || !dir || !filename || filename[0] == '\0') return;
+    if (target_w == 0U || target_h == 0U || target_w > CURSOR_MAX_SIZE || target_h > CURSOR_MAX_SIZE) return;
+
+    char full_path[320U];
+    vev_strcpy(full_path, dir, sizeof(full_path));
+    uint32_t dlen = 0U;
+    while (full_path[dlen] != '\0') dlen++;
+    if (dlen > 0U && full_path[dlen - 1U] != '/') {
+        vev_strcat(full_path, "/", sizeof(full_path));
+    }
+    vev_strcat(full_path, filename, sizeof(full_path));
+
+    int32_t sz = ufs_file_size(full_path);
+    if (sz <= 0) return;
+
+    uint8_t* raw = (uint8_t*)malloc((uint32_t)sz);
+    if (!raw) return;
+    if (ufs_read_file(full_path, raw, (uint32_t)sz) <= 0) {
+        free(raw);
+        return;
+    }
+
+    libimg_allocator_t alloc = { img_alloc_cb, img_free_cb };
+    libimg_image_t* decoded = g_img->decode_auto(raw, (uint32_t)sz, &alloc);
+    free(raw);
+    if (!decoded || !decoded->pixels || decoded->width == 0U || decoded->height == 0U) {
+        if (decoded && g_img->free_image) g_img->free_image(decoded, &alloc);
+        return;
+    }
+
+    for (uint32_t dy = 0U; dy < target_h; dy++) {
+        uint32_t sy = (dy * decoded->height) / target_h;
+        for (uint32_t dx = 0U; dx < target_w; dx++) {
+            uint32_t sx = (dx * decoded->width) / target_w;
+            out_sprite->pixels[dy * target_w + dx] = decoded->pixels[sy * decoded->width + sx];
+        }
+    }
+    out_sprite->w      = target_w;
+    out_sprite->h      = target_h;
+    out_sprite->loaded = true;
+
+    if (g_img->free_image) g_img->free_image(decoded, &alloc);
+}
+
+static void vev_draw_toolbar_icons(void) {
+    uint32_t ox = 0U, oy = 0U;
+    host_get_win_origin(&ox, &oy);
+    uint32_t iy = oy + TOOLBAR_Y + ((TOOLBAR_BTN_H - ICON_DRAW_SIZE) / 2U);
+
+    if (g_ico_back.loaded) {
+        draw_rgba_rect(ox + btn_back_x + 9U, iy, g_ico_back.w, g_ico_back.h, g_ico_back.w, g_ico_back.pixels);
+    }
+    if (g_ico_forward.loaded) {
+        draw_rgba_rect(ox + btn_forward_x + 9U, iy, g_ico_forward.w, g_ico_forward.h, g_ico_forward.w, g_ico_forward.pixels);
+    }
+    if (g_ico_home.loaded) {
+        draw_rgba_rect(ox + btn_home_x + 9U, iy, g_ico_home.w, g_ico_home.h, g_ico_home.w, g_ico_home.pixels);
+    }
+}
+
+static void vev_update_hover_cursor(void) {
+    if (!boot_api_bridge) return;
+    int32_t mx = boot_api_bridge->io.mouse_x;
+    int32_t my = boot_api_bridge->io.mouse_y;
+
+    uint32_t ox = 0U, oy = 0U;
+    host_get_win_origin(&ox, &oy);
+    int32_t lx = mx - (int32_t)ox;
+    int32_t ly = my - (int32_t)oy;
+
+    uint32_t desired = (uint32_t)CURSOR_NORMAL;
+    if (g_engine && g_engine->hit_test_link && g_engine->hit_test_link(mx, my) >= 0) {
+        desired = (uint32_t)CURSOR_HAND;
+    } else if (lx >= (int32_t)UI_MARGIN_X && lx <= (int32_t)(UI_MARGIN_X + addr_bar_w) &&
+               ly >= (int32_t)ADDR_BAR_Y && ly <= (int32_t)(ADDR_BAR_Y + ADDR_BAR_H)) {
+        desired = (uint32_t)CURSOR_TEXT;
+    }
+
+    if (desired != g_active_cursor_mode) {
+        g_active_cursor_mode = desired;
+        if (desired == (uint32_t)CURSOR_HAND && g_cur_hand.loaded) {
+            widget_user_set_custom_cursor(g_cur_hand.w, g_cur_hand.h, g_cur_hand.pixels);
+        } else if (desired == (uint32_t)CURSOR_TEXT && g_cur_text.loaded) {
+            widget_user_set_custom_cursor(g_cur_text.w, g_cur_text.h, g_cur_text.pixels);
+        } else if (desired == (uint32_t)CURSOR_NORMAL && g_cur_normal.loaded) {
+            widget_user_set_custom_cursor(g_cur_normal.w, g_cur_normal.h, g_cur_normal.pixels);
+        } else {
+            widget_user_set_cursor(desired);
+        }
+    }
+}
+
+static uint32_t vev_calc_wrap_cols(void) {
+    uint32_t cw = (cur_win_w > (UI_MARGIN_X * 2U + 16U)) ? (cur_win_w - (UI_MARGIN_X * 2U + 16U)) : 256U;
+    uint32_t cols = cw / 8U;
+    return (cols >= 24U) ? cols : 24U;
+}
+
+static void vev_update_status(const char* msg) {
+    vev_strcpy(last_status, msg, sizeof(last_status));
+    if (lbl_status_id != 0U) {
+        widget_user_set_text(lbl_status_id, last_status);
+    }
+}
+
+static void vev_update_address_bar(void) {
+    if (typing_url) {
+        vev_strcpy(addr_display, "URL: ", sizeof(addr_display));
+        uint32_t d = 5U, i = 0U;
+        while (input_url[i] != '\0' && (d + 2U) < sizeof(addr_display)) addr_display[d++] = input_url[i++];
+        addr_display[d++] = '_';
+        addr_display[d]   = '\0';
+    } else if (typing_link_num) {
+        vev_strcpy(addr_display, "Lenke #: ", sizeof(addr_display));
+        uint32_t d = 9U, i = 0U;
+        while (input_url[i] != '\0' && (d + 2U) < sizeof(addr_display)) addr_display[d++] = input_url[i++];
+        addr_display[d++] = '_';
+        addr_display[d]   = '\0';
+    } else {
+        vev_strcpy(addr_display, current_url, sizeof(addr_display));
+    }
+    if (btn_addr_id != 0U) {
+        widget_user_set_text(btn_addr_id, addr_display);
+    }
+}
+
+static void vev_render_viewport(void) {
+    if (g_engine && g_engine->render) {
+        g_engine->render(last_status, scroll_line, &total_lines, &visible_lines);
+    } else {
+        widget_textbox_clear();
+        widget_textbox_print("FEIL: Kunne ikke laste /LibSys/VEV_ENG.ELF!\n");
+    }
+    io_refresh_screen();
+    vev_draw_toolbar_icons();
+}
+
+static void vev_on_progress(uint32_t pct, const char* status_txt, const char* active_url) {
+    if (prog_bar_id != 0U) widget_user_set_progressbar(prog_bar_id, pct);
+    if (status_txt) vev_update_status(status_txt);
+    if (active_url && active_url[0] != '\0') {
+        vev_strcpy(current_url, active_url, sizeof(current_url));
+        vev_update_address_bar();
+    }
+    io_refresh_screen();
+    vev_draw_toolbar_icons();
+}
+
+static void vev_load_welcome_page(void) {
+    static const char welcome_html[] =
+        "<html><head><title>Vev Startside</title></head><body>"
+        "<h1>Velkommen til Vev Nettleser</h1>"
+        "<p>Modulaer nettlesermotor lastet dynamisk fra /LibSys/VEV_ENG.ELF</p>"
+        "<hr>"
+        "<h2>Motorstatus</h2>"
+        "<p id='js_status'>Venter pa JavaScript-motor...</p>"
+        "<p id='js_math'></p>"
+        "<hr>"
+        "<h2>Hurtiglenker (HTTP &amp; HTTPS)</h2>"
+        "<li><a href='http://example.com'>Example.com (HTTP)</a></li>"
+        "<li><a href='https://example.com'>Example.com (HTTPS / TLS 1.2)</a></li>"
+        "<script>"
+        "var navn = 'VEV_JS.ELF';"
+        "var a = 6; var b = 7; var svar = a * b;"
+        "document.getElementById('js_status').innerHTML = 'JavaScript-motor (' + navn + ') er AKTIV og kjorbar!';"
+        "document.getElementById('js_math').innerHTML = 'Live JS-beregning: 6 * 7 = ' + svar;"
+        "console.log('Vev JavaScript-motor startet uten feil.');"
+        "</script>"
+        "</body></html>";
+
+    vev_strcpy(current_url, "vev://start", sizeof(current_url));
+    typing_url      = false;
+    typing_link_num = false;
+    input_len       = 0U;
+    input_url[0]    = '\0';
+    scroll_line     = 0U;
+    vev_update_address_bar();
+
+    if (g_engine && g_engine->load_html_string) {
+        g_engine->load_html_string(welcome_html, (uint32_t)(sizeof(welcome_html) - 1U), "vev://start", vev_calc_wrap_cols());
+        vev_update_status(g_engine->has_js_engine && g_engine->has_js_engine()
+                          ? "Klar (VEV_ENG + VEV_JS + TLS aktiv)"
+                          : "Klar (VEV_ENG aktiv)");
+    }
+    if (prog_bar_id != 0U) widget_user_set_progressbar(prog_bar_id, 100U);
+    vev_render_viewport();
+}
+
+static void vev_navigate(const char* url, bool push_history) {
+    if (!url || url[0] == '\0') return;
+    if (vev_streq(url, "vev://start")) {
+        vev_load_welcome_page();
+        return;
+    }
+
+    typing_url      = false;
+    typing_link_num = false;
+    scroll_line     = 0U;
+    vev_strcpy(current_url, url, sizeof(current_url));
+    vev_update_address_bar();
+
+    if (push_history) {
+        if (history_idx + 1 < history_count) history_count = history_idx + 1;
+        if (history_count < MAX_HISTORY) {
+            vev_strcpy(history_stack[history_count], url, MAX_LINK_URL);
+            history_idx = history_count;
+            history_count++;
+        }
+    }
+
+    if (!g_engine || !g_engine->navigate) {
+        vev_update_status("Vev-motor mangler.");
+        vev_render_viewport();
+        return;
+    }
+
+    char final_url[MAX_LINK_URL];
+    char status_out[MAX_STATUS_LEN];
+    final_url[0]  = '\0';
+    status_out[0] = '\0';
+
+    bool ok = g_engine->navigate(url,
+                                 vev_calc_wrap_cols(),
+                                 vev_on_progress,
+                                 final_url,
+                                 sizeof(final_url),
+                                 status_out,
+                                 sizeof(status_out));
+    if (ok && final_url[0] != '\0') {
+        vev_strcpy(current_url, final_url, sizeof(current_url));
+        vev_update_address_bar();
+    }
+    if (status_out[0] != '\0') vev_update_status(status_out);
+    if (prog_bar_id != 0U) widget_user_set_progressbar(prog_bar_id, ok ? 100U : 0U);
+    io_update_input();
+    while (io_has_new_key()) { (void)io_get_char(); }
+    typing_url = false;
+    typing_link_num = false;
+    vev_update_address_bar();
+    vev_render_viewport();
+}
+
+static void vev_apply_layout(uint32_t w, uint32_t h) {
+    if (w < VEV_MIN_WIN_W) w = VEV_MIN_WIN_W;
+    if (h < VEV_MIN_WIN_H) h = VEV_MIN_WIN_H;
+    cur_win_w = w;
+    cur_win_h = h;
+
+    uint32_t x = UI_MARGIN_X;
+    uint32_t icon_bw = g_ico_back.loaded ? 36U : 54U;
+    btn_back_x = x;
+    widget_user_set_bounds(btn_back_id,    x, TOOLBAR_Y, icon_bw, TOOLBAR_BTN_H); x += icon_bw + TOOLBAR_BTN_GAP;
+
+    uint32_t fwd_bw = g_ico_forward.loaded ? 36U : 54U;
+    btn_forward_x = x;
+widget_user_set_bounds(btn_forward_id, x, TOOLBAR_Y, fwd_bw, TOOLBAR_BTN_H); x += fwd_bw + TOOLBAR_BTN_GAP;
+uint32_t home_bw = g_ico_home.loaded ? 36U : 54U;
+btn_home_x = x;
+widget_user_set_bounds(btn_home_id,    x, TOOLBAR_Y, home_bw, TOOLBAR_BTN_H); x += home_bw + TOOLBAR_BTN_GAP;
+widget_user_set_bounds(btn_reload_id,  x, TOOLBAR_Y, 50U, TOOLBAR_BTN_H); x += 50U + TOOLBAR_BTN_GAP;
+widget_user_set_bounds(btn_up_id,      x, TOOLBAR_Y, 42U, TOOLBAR_BTN_H); x += 42U + TOOLBAR_BTN_GAP;
+widget_user_set_bounds(btn_down_id,    x, TOOLBAR_Y, 42U, TOOLBAR_BTN_H); x += 42U + TOOLBAR_BTN_GAP;
+uint32_t right_edge = w - UI_MARGIN_X;
+if (right_edge > x + 40U) {
+widget_user_set_bounds(prog_bar_id, x, TOOLBAR_Y + 4U, right_edge - x, TOOLBAR_BTN_H - 8U);
+}
+uint32_t go_w = 56U;
+addr_bar_w = (w > (UI_MARGIN_X * 2U + go_w + 6U)) ? (w - (UI_MARGIN_X * 2U + go_w + 6U)) : 120U;
+widget_user_set_bounds(btn_addr_id, UI_MARGIN_X, ADDR_BAR_Y, addr_bar_w, ADDR_BAR_H);
+widget_user_set_bounds(btn_go_id,   UI_MARGIN_X + addr_bar_w + 6U, ADDR_BAR_Y, go_w, ADDR_BAR_H);
+uint32_t status_y = h - STATUS_BAR_H - 4U;
+uint32_t content_h = (status_y > CONTENT_Y + 8U) ? (status_y - CONTENT_Y - 4U) : 120U;
+uint32_t content_w = w - (UI_MARGIN_X * 2U);
+if (g_engine && g_engine->set_viewport) {
+g_engine->set_viewport(UI_MARGIN_X, CONTENT_Y, content_w, content_h);
+}
+widget_user_set_bounds(lbl_status_id, UI_MARGIN_X, status_y, content_w, STATUS_BAR_H);
+}
+
+void main(void) {
+    vev_load_config();
+    window_user_create(VEV_WIN_X, VEV_WIN_Y, VEV_WIN_W, VEV_WIN_H, VEV_COLOR_BG, "Vev Nettleser");
+
+    if (user_dl_open("/LibSys/LIBIMG.ELF", &g_img_storage) != NULL) {
+        g_img = &g_img_storage;
+    }
+    vev_load_scaled_sprite(g_cfg.icon_dir,   g_cfg.icon_back,      ICON_DRAW_SIZE,  ICON_DRAW_SIZE,  &g_ico_back);
+    vev_load_scaled_sprite(g_cfg.icon_dir,   g_cfg.icon_forward,   ICON_DRAW_SIZE,  ICON_DRAW_SIZE,  &g_ico_forward);
+    vev_load_scaled_sprite(g_cfg.icon_dir,   g_cfg.icon_home,      ICON_DRAW_SIZE,  ICON_DRAW_SIZE,  &g_ico_home);
+    vev_load_scaled_sprite(g_cfg.cursor_dir, g_cfg.cursor_default, CURSOR_MAX_SIZE, CURSOR_MAX_SIZE, &g_cur_normal);
+    vev_load_scaled_sprite(g_cfg.cursor_dir, g_cfg.cursor_link,    CURSOR_MAX_SIZE, CURSOR_MAX_SIZE, &g_cur_hand);
+    vev_load_scaled_sprite(g_cfg.cursor_dir, g_cfg.cursor_text,    CURSOR_MAX_SIZE, CURSOR_MAX_SIZE, &g_cur_text);
+
+    btn_back_id    = widget_user_add_button(10U, 30U, 36U, 26U, VEV_COLOR_BTN_DEFAULT, g_ico_back.loaded ? "" : "Tilbake");
+    btn_forward_id = widget_user_add_button(51U, 30U, 36U, 26U, VEV_COLOR_BTN_DEFAULT, g_ico_forward.loaded ? "" : "Frem");
+    btn_home_id    = widget_user_add_button(92U, 30U, 36U, 26U, VEV_COLOR_BTN_DEFAULT, g_ico_home.loaded ? "" : "Hjem");
+    btn_reload_id  = widget_user_add_button(133U, 30U, 50U, 26U, VEV_COLOR_BTN_DEFAULT, "Last");
+    btn_up_id      = widget_user_add_button(188U, 30U, 42U, 26U, VEV_COLOR_BTN_SCROLL, "Opp");
+    btn_down_id    = widget_user_add_button(235U, 30U, 42U, 26U, VEV_COLOR_BTN_SCROLL, "Ned");
+    prog_bar_id    = widget_user_add_progressbar(282U, 34U, 428U, 18U, 0U, 100U, VEV_COLOR_PROGRESS);
+
+    btn_addr_id    = widget_user_add_button(10U, 60U, 638U, 26U, VEV_COLOR_ADDR_BG, g_cfg.homepage);
+    btn_go_id      = widget_user_add_button(654U, 60U, 56U, 26U, VEV_COLOR_BTN_GO, "Ga");
+    lbl_status_id  = widget_user_add_label(10U, 434U, "Laster VEV_ENG.ELF...", 0x0090A4AEU);
+    widget_user_add_textbox(UI_MARGIN_X, CONTENT_Y, VEV_WIN_W - (UI_MARGIN_X * 2U), 336U, "");
+
+    vev_init_host_services();
+    for (uint32_t attempt = 0U; attempt < 3U && !g_engine; attempt++) {
+        g_engine = (vev_engine_api_t*)user_dl_open("/LibSys/VEV_ENG.ELF", &g_host_services);
+        if (!g_engine) {
+            for (volatile uint32_t d = 0U; d < 200000U; d++) {}
+        }
+    }
+
+    vev_apply_layout(VEV_WIN_W, VEV_WIN_H);
+    if (vev_streq(g_cfg.homepage, "vev://start")) {
+        vev_load_welcome_page();
+    } else {
+        vev_navigate(g_cfg.homepage, true);
+    }
+
+    uint32_t prev_left = 0U;
+    int32_t  prev_mx   = -9999;
+    int32_t  prev_my   = -9999;
+
+    while (1) {
+        io_update_input();
+        if (boot_api_bridge &&
+            (boot_api_bridge->io.mouse_x != prev_mx || boot_api_bridge->io.mouse_y != prev_my)) {
+            prev_mx = boot_api_bridge->io.mouse_x;
+            prev_my = boot_api_bridge->io.mouse_y;
+            vev_update_hover_cursor();
+        }
+
+        uint32_t nw = 0U, nh = 0U;
+        widget_user_get_window_size(&nw, &nh);
+        if (nw >= VEV_MIN_WIN_W && nh >= VEV_MIN_WIN_H && (nw != cur_win_w || nh != cur_win_h)) {
+            vev_apply_layout(nw, nh);
+            vev_render_viewport();
+        }
+
+        uint32_t clicked = widget_user_get_clicked_id();
+        if (clicked != 0U) {
+            uint32_t step = (visible_lines > 2U) ? (visible_lines / 2U) : 4U;
+            if (clicked == btn_back_id) {
+                if (history_idx > 0) {
+                    history_idx--;
+                    vev_navigate(history_stack[history_idx], false);
                 }
-                if (pipe > 0) {
-                    uint32_t max_lbl = MAX_BOOKMARK_LABEL - 1U;
-                    uint32_t llen = ((uint32_t)pipe < max_lbl) ? (uint32_t)pipe : max_lbl;
-                    for (uint32_t i = 0U; i < llen; i++) {
-                        g_bookmarks[g_bookmark_count].label[i] = val[i];
+            } else if (clicked == btn_forward_id) {
+                if (history_idx + 1 < history_count) {
+                    history_idx++;
+                    vev_navigate(history_stack[history_idx], false);
+                }
+            } else if (clicked == btn_home_id) {
+                vev_navigate(g_cfg.homepage, true);
+            } else if (clicked == btn_reload_id) {
+                vev_navigate(current_url, false);
+            } else if (clicked == btn_up_id) {
+                scroll_line = (scroll_line > step) ? (scroll_line - step) : 0U;
+                vev_render_viewport();
+            } else if (clicked == btn_down_id) {
+                if (scroll_line + step < total_lines) scroll_line += step;
+                vev_render_viewport();
+            } else if (clicked == btn_addr_id) {
+                typing_url = true;
+                typing_link_num = false;
+                input_url[0] = '\0';
+                input_len = 0U;
+                vev_update_address_bar();
+                vev_draw_toolbar_icons();
+                io_refresh_screen();
+            } else if (clicked == btn_go_id) {
+                if (typing_url && input_len > 0U) vev_navigate(input_url, true);
+                else vev_navigate(current_url, false);
+            }
+        }
+
+        if (boot_api_bridge && g_engine && g_engine->hit_test_link) {
+            uint32_t cur_left = boot_api_bridge->io.left_pressed;
+            bool is_toolbar_click = (clicked == btn_back_id || clicked == btn_forward_id ||
+                                     clicked == btn_home_id || clicked == btn_reload_id ||
+                                     clicked == btn_up_id   || clicked == btn_down_id ||
+                                     clicked == btn_addr_id || clicked == btn_go_id);
+            bool trigger_link_hit = (cur_left && !prev_left) || (clicked != 0U && !is_toolbar_click);
+            if (trigger_link_hit) {
+                int32_t hit = g_engine->hit_test_link(boot_api_bridge->io.mouse_x,
+                                                      boot_api_bridge->io.mouse_y);
+                if (hit >= 0) {
+                    char target_url[MAX_LINK_URL];
+                    if (g_engine->get_link((uint32_t)hit, target_url, sizeof(target_url), NULL, 0U)) {
+                        vev_navigate(target_url, true);
                     }
-                    g_bookmarks[g_bookmark_count].label[llen] = '\0';
-                    b_strcpy(g_bookmarks[g_bookmark_count].url, &val[pipe + 1], MAX_LINK_URL);
-                    g_bookmark_count++;
+                }
+            }
+            prev_left = cur_left;
+        }
+
+        if (io_has_new_key()) {
+            char c = io_get_char();
+            uint32_t step = (visible_lines > 2U) ? (visible_lines / 2U) : 4U;
+
+            if (c == KEY_ESC) {
+                typing_url = false;
+                typing_link_num = false;
+                vev_update_address_bar();
+                vev_draw_toolbar_icons();
+                io_refresh_screen();
+            } else if (typing_link_num) {
+                if (c == '\n' || c == '\r') {
+                    uint32_t num = 0U;
+                    for (uint32_t i = 0U; i < input_len; i++) {
+                        if (input_url[i] >= '0' && input_url[i] <= '9') {
+                            num = (num * 10U) + (uint32_t)(input_url[i] - '0');
+                        }
+                    }
+                    typing_link_num = false;
+                    vev_update_address_bar();
+                    if (g_engine && num >= 1U && num <= g_engine->get_link_count()) {
+                        char target_url[MAX_LINK_URL];
+                        if (g_engine->get_link(num - 1U, target_url, sizeof(target_url), NULL, 0U)) {
+                            vev_navigate(target_url, true);
+                        }
+                    }
+                } else if (c == '\b' && input_len > 0U) {
+                    input_url[--input_len] = '\0';
+                    vev_update_address_bar();
+                    vev_draw_toolbar_icons();
+                    io_refresh_screen();
+                } else if (c >= '0' && c <= '9' && input_len < 4U) {
+                    input_url[input_len++] = c;
+                    input_url[input_len] = '\0';
+                    vev_update_address_bar();
+                    vev_draw_toolbar_icons();
+                    io_refresh_screen();
+                }
+            } else if (!typing_url && (c == 'g' || c == 'G')) {
+                typing_link_num = true;
+                input_url[0] = '\0';
+                input_len = 0U;
+                vev_update_address_bar();
+                vev_draw_toolbar_icons();
+                io_refresh_screen();
+            } else if (!typing_url && (c == 'w' || c == 'W')) {
+                scroll_line = (scroll_line > step) ? (scroll_line - step) : 0U;
+                vev_render_viewport();
+            } else if (!typing_url && (c == 's' || c == 'S' || c == ' ')) {
+                if (scroll_line + step < total_lines) scroll_line += step;
+                vev_render_viewport();
+            } else if (!typing_url && c >= '1' && c <= '9') {
+                uint32_t link_idx = (uint32_t)(c - '1');
+                if (g_engine && link_idx < g_engine->get_link_count()) {
+                    char target_url[MAX_LINK_URL];
+                    if (g_engine->get_link(link_idx, target_url, sizeof(target_url), NULL, 0U)) {
+                        vev_navigate(target_url, true);
+                    }
+                }
+            } else if (c == '\n' || c == '\r') {
+                if (typing_url && input_len > 0U) {
+                    vev_navigate(input_url, true);
+                } else {
+                    typing_url = true;
+                    input_url[0] = '\0';
+                    input_len = 0U;
+                    vev_update_address_bar();
+                    vev_draw_toolbar_icons();
+                    io_refresh_screen();
+                }
+            } else if (c == '\b') {
+                if (typing_url && input_len > 0U) {
+                    input_url[--input_len] = '\0';
+                    vev_update_address_bar();
+                    vev_draw_toolbar_icons();
+                    io_refresh_screen();
+                } else if (!typing_url && history_idx > 0) {
+                    history_idx--;
+                    vev_navigate(history_stack[history_idx], false);
+                }
+            } else if (vev_is_printable((unsigned char)c)) {
+                if (!typing_url) {
+                    typing_url = true;
+                    input_url[0] = '\0';
+                    input_len = 0U;
+                }
+                if ((input_len + 1U) < MAX_LINK_URL) {
+                    input_url[input_len++] = c;
+                    input_url[input_len] = '\0';
+                    vev_update_address_bar();
+                    vev_draw_toolbar_icons();
+                    io_refresh_screen();
                 }
             }
         }
     }
-    free(raw);
-}
-
-static uint32_t vev_calc_wrap_cols(void) {
-    uint32_t content_w = (cur_win_w > 28U) ? (cur_win_w - 28U) : 400U;
-    uint32_t cols = content_w / 8U;
-    return (cols >= 32U) ? cols : 32U;
-}
-
-static void vev_update_status_bar(void) {
-    if (lbl_status_id == 0U) return;
-    static char sb_text[256];
-    uint32_t p = 0U;
-    const char* t = vev_html_get_title();
-    if (!t || *t == '\0') t = "Vev Nettleser";
-    for (uint32_t i = 0U; t[i] != '\0' && p < 90U; i++) sb_text[p++] = t[i];
-    const char* sep = "  |  ";
-    for (uint32_t i = 0U; sep[i] != '\0' && p < 160U; i++) sb_text[p++] = sep[i];
-    for (uint32_t i = 0U; last_status[i] != '\0' && p < 220U; i++) sb_text[p++] = last_status[i];
-    sb_text[p] = '\0';
-    widget_user_set_text(lbl_status_id, sb_text);
-}
-
-static void vev_render_viewport(void) {
-    vev_update_status_bar();
-    vev_render_draw(vev_html_get_title(), last_status, vev_html_get_doc_buffer(),
-                    vev_html_get_doc_length(), scroll_line, &total_lines, &visible_lines);
-    if (scroll_line >= total_lines) scroll_line = (total_lines > 0U) ? (total_lines - 1U) : 0U;
-}
-
-static void vev_apply_layout(uint32_t win_w, uint32_t win_h) {
-    if (win_w < VEV_MIN_WIN_W) win_w = VEV_MIN_WIN_W;
-    if (win_h < VEV_MIN_WIN_H) win_h = VEV_MIN_WIN_H;
-    cur_win_w = win_w;
-    cur_win_h = win_h;
-
-    uint32_t btn_count = 6U;
-    uint32_t avail_w   = win_w - (UI_MARGIN_X * 2U);
-    uint32_t pb_w      = (avail_w * 20U) / 100U;
-    if (pb_w < 70U) pb_w = 70U;
-    uint32_t btns_w    = avail_w - pb_w - TOOLBAR_BTN_GAP;
-    uint32_t bw        = (btns_w - ((btn_count - 1U) * TOOLBAR_BTN_GAP)) / btn_count;
-
-    uint32_t cx = UI_MARGIN_X;
-    widget_user_set_bounds(btn_back_id,    cx, TOOLBAR_Y, bw, TOOLBAR_BTN_H); cx += bw + TOOLBAR_BTN_GAP;
-    widget_user_set_bounds(btn_forward_id, cx, TOOLBAR_Y, bw, TOOLBAR_BTN_H); cx += bw + TOOLBAR_BTN_GAP;
-    widget_user_set_bounds(btn_home_id,    cx, TOOLBAR_Y, bw, TOOLBAR_BTN_H); cx += bw + TOOLBAR_BTN_GAP;
-    widget_user_set_bounds(btn_reload_id,  cx, TOOLBAR_Y, bw, TOOLBAR_BTN_H); cx += bw + TOOLBAR_BTN_GAP;
-    widget_user_set_bounds(btn_up_id,      cx, TOOLBAR_Y, bw, TOOLBAR_BTN_H); cx += bw + TOOLBAR_BTN_GAP;
-    widget_user_set_bounds(btn_down_id,    cx, TOOLBAR_Y, bw, TOOLBAR_BTN_H); cx += bw + TOOLBAR_BTN_GAP;
-    if (prog_bar_id != 0U) {
-        widget_user_set_bounds(prog_bar_id, cx, TOOLBAR_Y + 3U, win_w - cx - UI_MARGIN_X, 20U);
-    }
-
-    uint32_t go_w   = 49U;
-    uint32_t addr_w = (avail_w > (go_w + TOOLBAR_BTN_GAP)) ? (avail_w - go_w - TOOLBAR_BTN_GAP) : 260U;
-    widget_user_set_bounds(btn_addr_id, UI_MARGIN_X, ADDR_BAR_Y, addr_w, ADDR_BAR_H);
-    widget_user_set_bounds(btn_go_id,   UI_MARGIN_X + addr_w + TOOLBAR_BTN_GAP, ADDR_BAR_Y, go_w, ADDR_BAR_H);
-
-uint32_t content_h = (win_h > (CONTENT_Y + STATUS_BAR_H + UI_BOTTOM_PAD + 20U))
-                         ? (win_h - CONTENT_Y - STATUS_BAR_H - UI_BOTTOM_PAD) : 60U;
-    vev_render_set_viewport(UI_MARGIN_X, CONTENT_Y, avail_w, content_h);
-    if (lbl_status_id != 0U) {
-        widget_user_set_bounds(lbl_status_id, UI_MARGIN_X, CONTENT_Y + content_h + 2U, avail_w, STATUS_BAR_H);
-    }
-}
-static void vev_on_net_progress(uint32_t percent, const char* status_text, const char* active_url) {
-widget_user_set_progressbar(prog_bar_id, percent);
-if (status_text) {
-b_strcpy(last_status, status_text, sizeof(last_status));
-}
-if (active_url) {
-b_strcpy(current_url, active_url, MAX_LINK_URL);
-vev_update_address_bar();
-}
-vev_render_viewport();
-}
-static void vev_navigate(const char* url, bool push_history) {
-static const char SCHEME_ABOUT[] = "about:home";
-static const char SCHEME_FILE[]  = "file://";
-static const char HTTP_PREFIX[]  = "HTTP ";
-if (!url || *url == '\0') return;
-while (*url == ' ') url++;
-if (*url == '\0') return;
-typing_url      = false;
-typing_link_num = false;
-scroll_line     = 0U;
-b_strcpy(current_url, url, MAX_LINK_URL);
-b_strcpy(input_url, url, MAX_LINK_URL);
-input_len = 0U;
-while (input_url[input_len] != '\0') input_len++;
-if (push_history) {
-if (history_idx < 0 || !b_streq(history_stack[history_idx], current_url)) {
-if (history_idx + 1 < MAX_HISTORY) {
-history_idx++;
-history_max = history_idx;
-b_strcpy(history_stack[history_idx], current_url, MAX_LINK_URL);
-}
-}
-}
-uint32_t wrap_cols = vev_calc_wrap_cols();
-if (b_starts_with_ci(url, SCHEME_ABOUT)) {
-widget_user_set_progressbar(prog_bar_id, 100U);
-b_strcpy(last_status, "Startside", sizeof(last_status));
-vev_update_address_bar();
-vev_html_reset();
-const size_t home_buf_cap = 4096U;
-const size_t safe_margin  = 256U;
-char* home_buf = (char*)malloc(home_buf_cap);
-if (home_buf) {
-uint32_t hp = 0U;
-const char* hdr = "Vev Nettleser"
-"Vev Nettleser v2.3 (Grafisk)"
-"Klikk direkte paa en blaa lenke med musen, eller skriv URL og trykk ENTER:";
-for (uint32_t i = 0U; hdr[i] != '\0' && hp < (home_buf_cap - safe_margin); i++) {
-home_buf[hp++] = hdr[i];
-}
-for (uint32_t b = 0U; b < g_bookmark_count; b++) {
-const char* s1 = "<li><a href=\"";
-const char* s2 = "\">";
-const char* s3 = "";
-for (uint32_t i = 0U; s1[i] && hp < (home_buf_cap - safe_margin); i++) home_buf[hp++] = s1[i];
-for (uint32_t i = 0U; g_bookmarks[b].url[i] && hp < (home_buf_cap - safe_margin); i++) home_buf[hp++] = g_bookmarks[b].url[i];
-for (uint32_t i = 0U; s2[i] && hp < (home_buf_cap - safe_margin); i++) home_buf[hp++] = s2[i];
-for (uint32_t i = 0U; g_bookmarks[b].label[i] && hp < (home_buf_cap - safe_margin); i++) home_buf[hp++] = g_bookmarks[b].label[i];
-for (uint32_t i = 0U; s3[i] && hp < (home_buf_cap - safe_margin); i++) home_buf[hp++] = s3[i];
-}
-const char* ftr = "Tips: Bokmerkene kan endres i Kontrollpanelet under "
-"Nettleser (/Config/VEV.CFG).";
-for (uint32_t i = 0U; ftr[i] != '\0' && (hp + 1U) < home_buf_cap; i++) {
-home_buf[hp++] = ftr[i];
-}
-home_buf[hp] = '\0';
-vev_html_parse(home_buf, hp, SCHEME_ABOUT, wrap_cols);
-free(home_buf);
-}
-vev_render_viewport();
-return;
-}
-if (b_starts_with_ci(url, SCHEME_FILE)) {
-widget_user_set_progressbar(prog_bar_id, 40U);
-b_strcpy(last_status, "Leser lokal fil...", sizeof(last_status));
-vev_update_address_bar();
-vev_render_viewport();
-const char* path = url + (sizeof(SCHEME_FILE) - 1U);
-uint8_t* buf = (uint8_t*)malloc(LOCAL_FILE_MAX_BYTES);
-if (!buf) return;
-int32_t n = ufs_read_file(path, buf, LOCAL_FILE_MAX_BYTES - 1U);
-widget_user_set_progressbar(prog_bar_id, 100U);
-if (n > 0) {
-buf[n] = '\0';
-b_strcpy(last_status, "OK (Lokal fil)", sizeof(last_status));
-vev_html_parse((const char*)buf, (uint32_t)n, url, wrap_cols);
-} else {
-b_strcpy(last_status, "Fil ikke funnet", sizeof(last_status));
-vev_html_reset();
-vev_html_append_text("Kunne ikke lese lokal fil: ");
-vev_html_append_text(path);
-}
-free(buf);
-vev_render_viewport();
-return;
-}
-vev_net_response_t net_res;
-if (!vev_net_fetch_url(url, vev_on_net_progress, &net_res)) {
-widget_user_set_progressbar(prog_bar_id, 0U);
-b_strcpy(last_status, net_res.diag_msg, sizeof(last_status));
-vev_html_reset();
-char err_buf[16];
-b_int_to_str((int)net_res.kernel_raw_code, err_buf);
-vev_html_append_text("Klarte ikke aa laste siden: ");
-vev_html_append_text((*net_res.final_url != '\0') ? net_res.final_url : url);
-vev_html_append_text("\nArsak: ");
-vev_html_append_text(net_res.diag_msg);
-vev_html_append_text("\nKjerne-returverdi: ");
-vev_html_append_text(err_buf);
-vev_net_free_response(&net_res);
-vev_render_viewport();
-return;
-}
-b_strcpy(current_url, net_res.final_url, MAX_LINK_URL);
-vev_update_address_bar();
-const size_t prefix_len = sizeof(HTTP_PREFIX) - 1U;
-b_strcpy(last_status, HTTP_PREFIX, sizeof(last_status));
-if (sizeof(last_status) > prefix_len) {
-b_int_to_str((int)net_res.http_status, last_status + prefix_len);
-}
-const char* body = (const char*)(net_res.raw_data + net_res.body_offset);
-uint32_t body_len = (net_res.raw_len > net_res.body_offset)
-? (net_res.raw_len - net_res.body_offset)
-: 0U;
-vev_html_parse(body, body_len, net_res.final_url, wrap_cols);
-widget_user_set_progressbar(prog_bar_id, 100U);
-vev_net_free_response(&net_res);
-vev_render_viewport();
-}
-void main(void) {
-uint32_t prev_left = 0U;
-vev_load_config();
-window_user_create(VEV_WIN_X, VEV_WIN_Y, VEV_WIN_W, VEV_WIN_H, VEV_COLOR_BG, "Vev Nettleser");
-btn_back_id    = widget_user_add_button(10U,  TOOLBAR_Y, 64U, TOOLBAR_BTN_H, VEV_COLOR_BTN_DEFAULT, "Tilbake");
-btn_forward_id = widget_user_add_button(79U,  TOOLBAR_Y, 54U, TOOLBAR_BTN_H, VEV_COLOR_BTN_DEFAULT, "Frem");
-btn_home_id    = widget_user_add_button(138U, TOOLBAR_Y, 54U, TOOLBAR_BTN_H, VEV_COLOR_BTN_DEFAULT, "Hjem");
-btn_reload_id  = widget_user_add_button(197U, TOOLBAR_Y, 72U, TOOLBAR_BTN_H, VEV_COLOR_BTN_DEFAULT, "Oppdater");
-btn_up_id      = widget_user_add_button(274U, TOOLBAR_Y, 72U, TOOLBAR_BTN_H, VEV_COLOR_BTN_SCROLL,  "Rull Opp");
-btn_down_id    = widget_user_add_button(351U, TOOLBAR_Y, 76U, TOOLBAR_BTN_H, VEV_COLOR_BTN_SCROLL,  "Rull Ned");
-prog_bar_id    = widget_user_add_progressbar(432U, TOOLBAR_Y + 3U, 278U, 20U, 0, 100, VEV_COLOR_PROGRESS);
-btn_addr_id    = widget_user_add_button(10U,  ADDR_BAR_Y, 646U, ADDR_BAR_H, VEV_COLOR_ADDR_BG, "about:home");
-btn_go_id      = widget_user_add_button(661U, ADDR_BAR_Y, 49U,  ADDR_BAR_H, VEV_COLOR_BTN_GO,  "Gaa");
-widget_user_add_textbox(UI_MARGIN_X, CONTENT_Y, VEV_WIN_W - 20U, VEV_WIN_H - CONTENT_Y - STATUS_BAR_H - 10U, "");
-    lbl_status_id = widget_user_add_label(UI_MARGIN_X, VEV_WIN_H - STATUS_BAR_H - 8U, "Vev Nettleser | Klar", 0x0094A3B8U);
-    vev_render_init();
-vev_apply_layout(VEV_WIN_W, VEV_WIN_H);
-vev_navigate(g_homepage, true);
-    while (1) {
-                
-io_update_input();
-uint32_t win_w = 0U, win_h = 0U;
-widget_user_get_window_size(&win_w, &win_h);
-if (win_w > 0U && win_h > 0U && (win_w != cur_win_w || win_h != cur_win_h)) {
-vev_apply_layout(win_w, win_h);
-vev_render_viewport();
-}
-uint32_t ev_widget_id = 0U;
-uint32_t ev_type = widget_user_poll_event(&ev_widget_id);
-if (ev_type == WIDGET_EVENT_BUTTON_CLICK) {
-uint32_t step = visible_lines / 2U;
-if (step == 0U) step = 4U;
-if (ev_widget_id == btn_back_id) {
-if (history_idx > 0) {
-history_idx--;
-vev_navigate(history_stack[history_idx], false);
-}
-} else if (ev_widget_id == btn_forward_id) {
-if (history_idx + 1 <= history_max) {
-history_idx++;
-vev_navigate(history_stack[history_idx], false);
-}
-} else if (ev_widget_id == btn_home_id) {
-vev_navigate(g_homepage, true);
-} else if (ev_widget_id == btn_reload_id) {
-vev_navigate(current_url, false);
-} else if (ev_widget_id == btn_up_id) {
-scroll_line = (scroll_line > step) ? (scroll_line - step) : 0U;
-vev_render_viewport();
-} else if (ev_widget_id == btn_down_id) {
-if (scroll_line + step < total_lines) scroll_line += step;
-vev_render_viewport();
-} else if (ev_widget_id == btn_addr_id) {
-typing_url = true;
-typing_link_num = false;
-b_strcpy(input_url, current_url, MAX_LINK_URL);
-input_len = 0U;
-while (input_url[input_len] != '\0') input_len++;
-vev_update_address_bar();
-} else if (ev_widget_id == btn_go_id) {
-if (typing_url && input_len > 0U) {
-vev_navigate(input_url, true);
-} else {
-vev_navigate(current_url, false);
-}
-}
-}
-if (boot_api_bridge) {
-uint32_t cur_left = boot_api_bridge->io.left_pressed;
-if (cur_left && !prev_left) {
-int32_t hit = vev_render_hit_test_link(boot_api_bridge->io.mouse_x,
-boot_api_bridge->io.mouse_y);
-if (hit >= 0) {
-const vev_html_link_t* lnk = vev_html_get_link((uint32_t)hit);
-if (lnk) vev_navigate(lnk->url, true);
-}
-}
-prev_left = cur_left;
-}
-if (io_has_new_key()) {
-char c = io_get_char();
-uint32_t step = visible_lines / 2U;
-if (step == 0U) step = 4U;
-if (c == KEY_ESC) {
-typing_url = false;
-typing_link_num = false;
-vev_update_address_bar();
-} else if (typing_link_num) {
-if (c == '\n' || c == '\r') {
-uint32_t num = 0U;
-for (uint32_t i = 0U; i < input_len; i++) {
-if (input_url[i] >= '0' && input_url[i] <= '9') {
-num = (num * 10U) + (uint32_t)(input_url[i] - '0');
-}
-}
-typing_link_num = false;
-vev_update_address_bar();
-if (num >= 1U && num <= vev_html_get_link_count()) {
-const vev_html_link_t* lnk = vev_html_get_link(num - 1U);
-if (lnk) vev_navigate(lnk->url, true);
-}
-} else if (c == '\b' && input_len > 0U) {
-input_url[--input_len] = '\0';
-vev_update_address_bar();
-} else if (c >= '0' && c <= '9' && input_len < 4U) {
-input_url[input_len++] = c;
-input_url[input_len] = '\0';
-vev_update_address_bar();
-}
-} else if (!typing_url && (c == 'g' || c == 'G')) {
-typing_link_num = true;
-*input_url = '\0';
-input_len = 0U;
-vev_update_address_bar();
-} else if (!typing_url && (c == 'w' || c == 'W')) {
-scroll_line = (scroll_line > step) ? (scroll_line - step) : 0U;
-vev_render_viewport();
-} else if (!typing_url && (c == 's' || c == 'S' || c == ' ')) {
-if (scroll_line + step < total_lines) scroll_line += step;
-vev_render_viewport();
-} else if (!typing_url && c >= '1' && c <= '9') {
-uint32_t link_idx = (uint32_t)(c - '1');
-if (link_idx < vev_html_get_link_count()) {
-const vev_html_link_t* lnk = vev_html_get_link(link_idx);
-if (lnk) vev_navigate(lnk->url, true);
-}
-} else if (c == '\n' || c == '\r') {
-if (typing_url && input_len > 0U) {
-vev_navigate(input_url, true);
-} else {
-typing_url = true;
-*input_url = '\0';
-input_len = 0U;
-vev_update_address_bar();
-}
-} else if (c == '\b') {
-if (typing_url && input_len > 0U) {
-input_url[--input_len] = '\0';
-vev_update_address_bar();
-} else if (!typing_url && history_idx > 0) {
-history_idx--;
-vev_navigate(history_stack[history_idx], false);
-}
-} else if (b_is_printable_ascii((unsigned char)c)) {
-if (!typing_url) {
-typing_url = true;
-*input_url = '\0';
-input_len = 0U;
-}
-if ((input_len + 1U) < MAX_LINK_URL) {
-input_url[input_len++] = c;
-input_url[input_len] = '\0';
-vev_update_address_bar();
-}
-}
-}
-}
 }

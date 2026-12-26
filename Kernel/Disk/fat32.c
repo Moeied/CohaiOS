@@ -289,7 +289,9 @@ uint8_t* fat32_read_file_pages(const char *filename, uint32_t *out_pages) {
     uint32_t pages_needed = (size + 4095) / 4096;
     uint32_t total_bytes = pages_needed * 4096;
 
-    uint8_t *page_buffer = (uint8_t *)vmm_alloker_virtuelle_sider((uint64_t)pages_needed);
+    extern uint64_t vmm_alloker_sammenhengende_sider(uint64_t antall_sider);
+    extern void     vmm_frigjor_sammenhengende_sider(uint64_t start_addr, uint64_t antall_sider);
+    uint8_t *page_buffer = (uint8_t *)(uintptr_t)vmm_alloker_sammenhengende_sider((uint64_t)pages_needed);
     if (!page_buffer) return NULL;
 
     /* Nullstill alle allokerte sider for å fjerne gammel søppeldata etter EOF */
@@ -312,7 +314,7 @@ uint8_t* fat32_read_file_pages(const char *filename, uint32_t *out_pages) {
 
             /* Leser alltid trygt via global_file_buffer for å unngå alignment-/VMM-feil i rep insw */
             if (disk_read_block(TARGET_DRIVE, cluster_lba + s, global_file_buffer) != 0) {
-                vmm_frigjor_virtuelle_sider(page_buffer, (uint64_t)pages_needed);
+                vmm_frigjor_sammenhengende_sider((uint64_t)(uintptr_t)page_buffer, (uint64_t)pages_needed);
                 return NULL;
             }
 
@@ -380,18 +382,27 @@ int fat32_list_directory_internal(const char *dir_path, fat32_dir_callback_t cal
     if (fat32_status != 1 || !callback) return -1;
 
     uint32_t dir_cluster = bpb.root_cluster;
-    if (dir_path && *(dir_path + 0) == '/' && *(dir_path + 1) != '\0') {
-        char folder_name[8 + 8];
-        int len = 0;
-        while (*(dir_path + 1 + len) != '\0' && *(dir_path + 1 + len) != '/' && len < 15) {
-            *(folder_name + len) = *(dir_path + 1 + len);
-            len++;
-        }
-        *(folder_name + len) = '\0';
+    if (dir_path && *dir_path != '\0') {
+        const char *p = dir_path;
+        while (*p == '/') p++;
 
-        fat32_entry_t *dir_entry = dm_find_entry_in_dir(bpb.root_cluster, folder_name, NULL, NULL);
-        if (!dir_entry || !(dir_entry->attr & 0x10)) return -2;
-        dir_cluster = ((uint32_t)dir_entry->first_cluster_hi << 16) | dir_entry->first_cluster_lo;
+        while (*p != '\0') {
+            char folder_name[16];
+            int len = 0;
+            while (p[len] != '\0' && p[len] != '/' && len < 15) {
+                folder_name[len] = p[len];
+                len++;
+            }
+            folder_name[len] = '\0';
+
+            fat32_entry_t *dir_entry = dm_find_entry_in_dir(dir_cluster, folder_name, NULL, NULL);
+            if (!dir_entry || !(dir_entry->attr & 0x10)) return -2;
+            dir_cluster = ((uint32_t)dir_entry->first_cluster_hi << 16) | dir_entry->first_cluster_lo;
+            if (dir_cluster < 2) dir_cluster = bpb.root_cluster;
+
+            p += len;
+            while (*p == '/') p++;
+        }
     }
 
     int count = 0;
@@ -738,6 +749,102 @@ static int fat32_vfs_delete_file(void *fs_ctx, const char *rel_path) {
     return fat32_delete_file(rel_path);
 }
 
+
+static char     stream_cached_path[256];
+static uint32_t stream_cached_start_cluster = 0;
+static uint32_t stream_cached_file_size     = 0;
+static uint32_t stream_cached_cur_cluster   = 0;
+static uint32_t stream_cached_cur_offset    = 0;
+
+static bool fat32_str_eq_path(const char *a, const char *b) {
+    if (!a || !b) return false;
+    while (*a && (*a == *b)) { a++; b++; }
+    return *a == *b;
+}
+
+int fat32_read_file_range(const char *rel_path, uint32_t offset, uint8_t *out_buf, uint32_t len) {
+    if (fat32_status != 1 || !rel_path || !out_buf) return -1;
+    if (len == 0U) return 0;
+
+    if (offset == 0U || !fat32_str_eq_path(stream_cached_path, rel_path) || stream_cached_start_cluster < 2U) {
+        uint32_t dir_cluster = dm_resolve_directory_cluster(rel_path);
+        if (dir_cluster == 0xFFFFFFFFU) return -1;
+        fat32_entry_t *entry = dm_find_entry_in_dir(dir_cluster, rel_path, NULL, NULL);
+        if (!entry || entry->file_size_bytes == 0U) return -1;
+
+        uint32_t sc = ((uint32_t)entry->first_cluster_hi << 16) | entry->first_cluster_lo;
+        if (sc < 2U) return -1;
+
+        int i = 0;
+        while (rel_path[i] != '\0' && i < 255) {
+            stream_cached_path[i] = rel_path[i];
+            i++;
+        }
+        stream_cached_path[i]          = '\0';
+        stream_cached_start_cluster  = sc;
+        stream_cached_file_size      = entry->file_size_bytes;
+        stream_cached_cur_cluster    = sc;
+        stream_cached_cur_offset     = 0U;
+    }
+
+    if (offset >= stream_cached_file_size) return 0;
+    if (offset + len > stream_cached_file_size) {
+        len = stream_cached_file_size - offset;
+    }
+
+    uint32_t cluster_bytes = (uint32_t)bpb.sectors_per_cluster * 512U;
+    if (cluster_bytes == 0U) return -1;
+
+    uint32_t cur_cluster = stream_cached_cur_cluster;
+    uint32_t cur_offset  = stream_cached_cur_offset;
+
+    if (offset < cur_offset) {
+        cur_cluster = stream_cached_start_cluster;
+        cur_offset  = 0U;
+    }
+
+    while (cur_offset + cluster_bytes <= offset && cur_cluster >= 2U && cur_cluster < 0x0FFFFFF8U) {
+        cur_cluster = fat32_get_next_cluster(cur_cluster);
+        cur_offset += cluster_bytes;
+    }
+
+    uint32_t total_copied = 0U;
+    while (total_copied < len && cur_cluster >= 2U && cur_cluster < 0x0FFFFFF8U) {
+        uint32_t pos_in_file = offset + total_copied;
+        uint32_t off_in_clus = pos_in_file - cur_offset;
+        uint32_t sec_idx     = off_in_clus / 512U;
+        uint32_t off_in_sec  = off_in_clus % 512U;
+        uint32_t cluster_lba = cluster_to_lba(cur_cluster);
+
+        for (uint32_t s = sec_idx; s < bpb.sectors_per_cluster && total_copied < len; s++) {
+            if (disk_read_block(TARGET_DRIVE, cluster_lba + s, global_file_buffer) != 0) {
+                return (total_copied > 0U) ? (int)total_copied : -1;
+            }
+            uint32_t start_b = (s == sec_idx) ? off_in_sec : 0U;
+            uint32_t avail   = 512U - start_b;
+            uint32_t take    = (len - total_copied < avail) ? (len - total_copied) : avail;
+            for (uint32_t b = 0; b < take; b++) {
+                out_buf[total_copied + b] = global_file_buffer[start_b + b];
+            }
+            total_copied += take;
+        }
+
+        if (total_copied < len) {
+            cur_cluster = fat32_get_next_cluster(cur_cluster);
+            cur_offset += cluster_bytes;
+        }
+    }
+
+    stream_cached_cur_cluster = cur_cluster;
+    stream_cached_cur_offset  = cur_offset;
+    return (int)total_copied;
+}
+
+static int fat32_vfs_read_range(void *fs_ctx, const char *rel_path, uint32_t offset, uint8_t *out_buf, uint32_t len) {
+    (void)fs_ctx;
+    return fat32_read_file_range(rel_path, offset, out_buf, len);
+}
+
 int fat32_get_file_size(const char *rel_path) {
     if (fat32_status != 1 || !rel_path) return -1;
     uint32_t dir_cluster = dm_resolve_directory_cluster(rel_path);
@@ -757,6 +864,7 @@ static const fs_driver_t fat32_vfs_driver = {
     .mount           = fat32_vfs_mount,
     .read_file       = fat32_vfs_read_file,
     .read_file_pages = fat32_vfs_read_file_pages,
+    .read_range      = fat32_vfs_read_range,
     .write_file      = fat32_vfs_write_file,
     .list_dir        = fat32_vfs_list_dir,
     .make_dir        = fat32_vfs_make_dir,

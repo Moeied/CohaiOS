@@ -199,6 +199,7 @@ static void video_backend_stop(void) {
         umedia_close(g_video_handle);
         g_video_handle = -1;
     }
+    window_user_blit_canvas(0U, 0U, 0U, 0U, NULL);
     if (g_video_buf != NULL) {
         free(g_video_buf);
         g_video_buf = NULL;
@@ -243,6 +244,11 @@ static bool video_backend_open(const char* path) {
 static void video_backend_step(void) {
     if (g_video_handle < 0 || g_video_buf == NULL) return;
 
+    if (g_frame_counter == 0U) {
+        /* La window_manager tegne ferdig vindusramme og statuspanel for forste bilde */
+        io_refresh_screen();
+    }
+
     int res = umedia_read_next_frame(g_video_handle, g_video_buf, g_video_max_pixels);
     if (res == 1) {
         g_frame_counter++;
@@ -256,13 +262,26 @@ static void video_backend_step(void) {
         if (vw > stage_w) vw = stage_w;
         if (vh > stage_h) vh = stage_h;
 
-        uint32_t dst_x = MP_WIN_X + 12U + (stage_w - vw) / 2U;
-        uint32_t dst_y = MP_WIN_Y + stage_y + (stage_h - vh) / 2U;
+        uint32_t rel_x = 12U + (stage_w - vw) / 2U;
+        uint32_t rel_y = stage_y + (stage_h - vh) / 2U;
 
-        draw_rgba_rect(dst_x, dst_y, vw, vh, g_video_info.width, g_video_buf);
+        window_user_blit_canvas(rel_x, rel_y, vw, vh, g_video_buf);
         io_refresh_screen();
-    } else if (res == 0) {
+
+        uint32_t fps = (g_video_info.fps > 0U && g_video_info.fps <= 60U) ? g_video_info.fps : 15U;
+        uint64_t wait_cycles = (1000000ULL / (uint64_t)fps);
+        uint32_t lo1, hi1, lo2, hi2;
+        asm volatile("rdtsc" : "=a"(lo1), "=d"(hi1));
+        uint64_t start_tsc = ((uint64_t)hi1 << 32) | lo1;
+        while (1) {
+            asm volatile("rdtsc" : "=a"(lo2), "=d"(hi2));
+            uint64_t now_tsc = ((uint64_t)hi2 << 32) | lo2;
+            if (now_tsc - start_tsc >= wait_cycles) break;
+            asm volatile("pause");
+        }
+    } else {
         video_backend_stop();
+        io_refresh_screen();
         g_state = MP_STATE_IDLE;
         mp_update_status_panel("Videoavspilling fullfort.");
     }
@@ -330,6 +349,7 @@ g_state = MP_STATE_IDLE;
                         char h1[8 + 1], h2[8 + 1];
             u32_to_hex(g_video_info.width, h1);
             u32_to_hex(g_video_info.height, h2);
+            widget_textbox_print("\nSti i kjerne: ["); widget_textbox_print(g_video_info.format_name); widget_textbox_print("]");
             widget_textbox_print("\nHeader: 0x"); widget_textbox_print(h1);
             widget_textbox_print(" / 0x"); widget_textbox_print(h2);
             widget_textbox_print("\n(-3=VMM/disk, -4=ukjent format, -5=kodek, -6=storrelse)\n");

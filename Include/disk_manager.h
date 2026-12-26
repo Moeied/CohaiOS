@@ -23,6 +23,7 @@ int disk_write_block(uint8_t drive_id, uint32_t block_num, const uint8_t *buffer
 /* Generelle, filsystem-agnostiske fil- og katalogtjenester */
 uint8_t* read_file(const char *filename);
 uint8_t* disk_read_program_pages(const char *filename, uint32_t *out_pages);
+int      disk_read_file_range(const char *filename, uint32_t offset, uint8_t *out_buf, uint32_t len);
 int      write_file(const char *filename, uint8_t *buffer, uint32_t size);
 int      delete_file(const char *filename);
 int      make_dir(const char *dirname);
